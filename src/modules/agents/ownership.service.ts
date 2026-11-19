@@ -29,6 +29,8 @@ export type RouteResult = RouteResolution | null;
 export interface PrimaryAgent {
   agentId: string;
   containerId: string;
+  name: string;
+  createdAt: Date;
 }
 
 interface RouteRow {
@@ -148,7 +150,7 @@ export async function resolvePrimaryRoute(userId: string): Promise<RouteResult> 
  * (`is_primary = false`) no aparecen en el control plane.
  */
 export async function listPrimaryAgents(userId: string): Promise<PrimaryAgent[]> {
-  return prisma.agent.findMany({
+  const rows = await prisma.agent.findMany({
     where: {
       userId,
       isPrimary: true,
@@ -156,9 +158,18 @@ export async function listPrimaryAgents(userId: string): Promise<PrimaryAgent[]>
     select: {
       agentId: true,
       containerId: true,
+      agentName: true,
+      createdAt: true,
     },
     orderBy: {
       createdAt: 'asc',
     },
   });
+
+  return rows.map((r) => ({
+    agentId: r.agentId,
+    containerId: r.containerId,
+    name: r.agentName,
+    createdAt: r.createdAt,
+  }));
 }

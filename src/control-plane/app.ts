@@ -4,8 +4,9 @@
  * existentes contra esta app con `inject()`.
  *
  * Incluye ya la API interna que consume cardinal-gateway (`/internal/*`),
- * autenticada con `X-Internal-Token` y fuera del OpenAPI público. El resto
- * (`/api/*`, `/docs/json`) sigue en 501 hasta la sesión del control plane.
+ * autenticada con `X-Internal-Token` y fuera del OpenAPI público.
+ *
+ * Incluye la API pública `/api/*` y la documentación OpenAPI 3.1 en `/docs`.
  */
 
 import Fastify, {
@@ -13,10 +14,14 @@ import Fastify, {
   type FastifyInstance,
   type FastifyServerOptions,
 } from 'fastify';
+import swagger from '@fastify/swagger';
+import swaggerUi from '@fastify/swagger-ui';
 import { registerInternalRoutes } from '../modules/internal/internal.routes';
 import type { ProvisionDeps } from '../modules/provision/provision.service';
 import type { TicketDeps } from '../modules/tickets/ticket.service';
 import { AppError } from '../utils/errors';
+import { authUserPlugin } from './plugins/auth-user';
+import { registerApiRoutes } from './routes/api';
 
 /**
  * Códigos estables para errores 4xx que genera el propio Fastify (prefijo
@@ -95,9 +100,17 @@ export interface ControlPlaneOptions {
 }
 
 export function buildControlPlaneApp(options: ControlPlaneOptions): FastifyInstance {
-  const app = Fastify(
-    options.logger ? { loggerInstance: options.logger } : { logger: false },
-  );
+  const app = Fastify({
+    ...(options.logger ? { loggerInstance: options.logger } : { logger: false }),
+    ajv: {
+      customOptions: {
+        validateSchema: false,
+      },
+    },
+  });
+
+  // Serializador directo para permitir schemas OpenAPI en addSchema
+  app.setSerializerCompiler(() => (data) => JSON.stringify(data));
 
   // La API interna solo acepta JSON. Fastify trae un parser `text/plain` por
   // defecto; si se deja, un POST text/plain llega al handler (401/400) en vez
@@ -156,14 +169,50 @@ export function buildControlPlaneApp(options: ControlPlaneOptions): FastifyInsta
     });
   });
 
-  registerInternalRoutes(app, {
-    ticketDeps: options.ticketDeps,
-    provisionDeps: options.provisionDeps,
+  // Plugin de autenticación de usuario y schema de seguridad
+  app.register(authUserPlugin);
+
+  // Registro de OpenAPI Swagger
+  app.register(swagger, {
+    openapi: {
+      openapi: '3.1.0',
+      info: { title: 'Cardinal API', version: '1.0.0' },
+      components: {
+        securitySchemes: {
+          bearerAuth: {
+            type: 'http',
+            scheme: 'bearer',
+            bearerFormat: 'JWT',
+          },
+        },
+      },
+    },
+  });
+
+  // Swagger UI en /docs y /docs/json
+  app.register(swaggerUi, {
+    routePrefix: '/docs',
+  });
+
+  // Rutas internas del gateway (excluidas del OpenAPI con schema: { hide: true })
+  app.register(async (internalApp) => {
+    registerInternalRoutes(internalApp, {
+      ticketDeps: options.ticketDeps,
+      provisionDeps: options.provisionDeps,
+    });
+  });
+
+  // Rutas públicas /api/* registradas a través de plugin para que swagger las capture
+  app.register(async (apiApp) => {
+    registerApiRoutes(apiApp, {
+      ticketDeps: options.ticketDeps,
+      provisionDeps: options.provisionDeps,
+    });
   });
 
   app.setNotFoundHandler((_request, reply) =>
-    reply.code(501).send({
-      error: { code: 'NOT_IMPLEMENTED', message: 'not implemented: control plane' },
+    reply.code(404).send({
+      error: { code: 'NOT_FOUND', message: 'Ruta no encontrada' },
     }),
   );
 

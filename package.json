@@ -19,6 +19,8 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
+    "@fastify/swagger": "^9.9.5",
+    "@fastify/swagger-ui": "^6.1.4",
     "@fastify/websocket": "^11.2.0",
     "@letta-ai/letta-agent-sdk": "^0.8.85",
     "@prisma/client": "6.19.3",

@@ -1,12 +1,12 @@
 import { jwtVerify } from 'jose';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { prisma } from '../src/config/prisma';
-import { resetDb } from './helpers/db';
-import { seedTenantFixture, type TenantFixture } from './helpers/fixtures';
-import { FakeAgentServer } from './helpers/fake-agent-server';
-import { startGateway, type RunningGateway } from './helpers/gateway';
-import { createSecretFile, type SecretFile } from './helpers/secret-file';
-import { signAccessToken } from './helpers/tokens';
+import { prisma } from '../../src/config/prisma';
+import { resetDb } from '../helpers/db';
+import { seedTenantFixture, type TenantFixture } from '../helpers/fixtures';
+import { FakeAgentServer } from '../helpers/fake-agent-server';
+import { startGateway, type RunningGateway } from '../helpers/gateway';
+import { createSecretFile, type SecretFile } from '../helpers/secret-file';
+import { signAccessToken } from '../helpers/tokens';
 
 let fake: FakeAgentServer;
 let gateway: RunningGateway;

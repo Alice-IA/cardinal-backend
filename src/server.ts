@@ -42,9 +42,17 @@ export interface BuiltHttpServer {
   close(): Promise<void>;
 }
 
-function isInternalPath(url: string | undefined): boolean {
+function isControlPlanePath(url: string | undefined): boolean {
   if (url === undefined) return false;
-  return url === '/internal' || url.startsWith('/internal/');
+  const path = url.split('?')[0] ?? '';
+  return (
+    path === '/internal' ||
+    path.startsWith('/internal/') ||
+    path === '/api' ||
+    path.startsWith('/api/') ||
+    path === '/docs' ||
+    path.startsWith('/docs/')
+  );
 }
 
 /** Sondas que ejecuta `/readyz`. Inyectables para que los tests no toquen DB/Redis. */
@@ -167,7 +175,7 @@ export async function buildHttpServer(
   await controlPlane.ready();
 
   const server = createServer((request, response) => {
-    if (isInternalPath(request.url)) {
+    if (isControlPlanePath(request.url)) {
       // Fastify escucha en `controlPlane.server`; emitir 'request' reutiliza su
       // router/errores/parsers sin abrir un segundo socket.
       controlPlane.server.emit('request', request, response);

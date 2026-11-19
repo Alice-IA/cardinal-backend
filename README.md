@@ -396,3 +396,23 @@ Se loguea `{ chars }`, nunca el contenido.
 > (`ALICE_JOB_ID`, `containerName`, labels `alice.jobId`), así que primero hay
 > que alinear la versión canónica.
 
+---
+
+## Control Plane (`/api/*`) y OpenAPI
+
+El control plane Fastify atiende las peticiones del dashboard y del cliente web, documentadas en OpenAPI 3.1 (`/docs` y `/docs/json`). Requiere autenticación `Authorization: Bearer <accessToken>`.
+
+### Endpoints
+
+| Método | Ruta | Descripción |
+| --- | --- | --- |
+| `GET` | `/api/agents` | Lista los agentes primarios del usuario autenticado (array plano). |
+| `GET` | `/api/agents/:agentId` | Detalle del agente (`agentId`, `name`). Responde 404 si es ajeno. |
+| `GET` | `/api/agents/:agentId/conversations` | Proxy de conversaciones hacia el sandbox. |
+| `POST` | `/api/agents/:agentId/ws-ticket` | Emite ticket efímero `{ ticket, expiresAt }` para WebSocket. |
+| `GET` | `/api/sandbox` | Estado del sandbox y del nodo del usuario. |
+| `POST` | `/api/sandbox/restart` | Solicita el reinicio del sandbox. Responde `202`. |
+
+> **Nota sobre restart:** restart es un stub: responde 202 y no reinicia. Requiere POST /restart en cardinal-manager, que llega en el bloque de vida del contenedor.
+
+

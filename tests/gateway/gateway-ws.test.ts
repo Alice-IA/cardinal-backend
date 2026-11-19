@@ -1,19 +1,19 @@
 import { jwtVerify } from 'jose';
 import WebSocket from 'ws';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { prisma } from '../src/config/prisma';
-import { GATEWAY_WS_PATH } from '../src/gateway/app';
-import { resetDb } from './helpers/db';
-import { seedTenantFixture, type TenantFixture } from './helpers/fixtures';
-import { FakeAgentServer } from './helpers/fake-agent-server';
+import { prisma } from '../../src/config/prisma';
+import { GATEWAY_WS_PATH } from '../../src/gateway/app';
+import { resetDb } from '../helpers/db';
+import { seedTenantFixture, type TenantFixture } from '../helpers/fixtures';
+import { FakeAgentServer } from '../helpers/fake-agent-server';
 import {
   connectExpectHttpStatus,
   startGateway,
   WsClient,
   type RunningGateway,
-} from './helpers/gateway';
-import { createSecretFile, type SecretFile } from './helpers/secret-file';
-import { signAccessToken } from './helpers/tokens';
+} from '../helpers/gateway';
+import { createSecretFile, type SecretFile } from '../helpers/secret-file';
+import { signAccessToken } from '../helpers/tokens';
 
 let fake: FakeAgentServer;
 let gateway: RunningGateway;

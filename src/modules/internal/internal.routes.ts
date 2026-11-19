@@ -84,7 +84,7 @@ export function registerInternalRoutes(
 ): void {
   app.post(
     '/internal/tickets/consume',
-    { preHandler: requireInternalToken },
+    { schema: { hide: true }, preHandler: requireInternalToken },
     async (request) => {
       const parsed = consumeBody.safeParse(request.body);
       if (!parsed.success) throw validationError(zodDetails(parsed.error));
@@ -97,7 +97,7 @@ export function registerInternalRoutes(
 
   app.post(
     '/internal/credentials',
-    { preHandler: requireInternalToken },
+    { schema: { hide: true }, preHandler: requireInternalToken },
     async (request) => {
       const parsed = credentialsBody.safeParse(request.body);
       if (!parsed.success) throw validationError(zodDetails(parsed.error));
@@ -122,7 +122,7 @@ export function registerInternalRoutes(
     },
   );
 
-  app.post('/internal/route', { preHandler: requireInternalToken }, async (request) => {
+  app.post('/internal/route', { schema: { hide: true }, preHandler: requireInternalToken }, async (request) => {
     const parsed = routeBody.safeParse(request.body);
     if (!parsed.success) throw validationError(zodDetails(parsed.error));
 
@@ -147,7 +147,7 @@ export function registerInternalRoutes(
   // no debe llamarlo.
   app.post(
     '/internal/provision/ready',
-    { preHandler: requireInternalToken },
+    { schema: { hide: true }, preHandler: requireInternalToken },
     async (request) => {
       const deps = requireProvisionDeps(options);
 
@@ -165,7 +165,7 @@ export function registerInternalRoutes(
   // X-Internal-Token; el token del llamante no se reenvía.
   app.get(
     '/internal/provision/:jobId',
-    { preHandler: requireInternalToken },
+    { schema: { hide: true }, preHandler: requireInternalToken },
     async (request) => {
       const deps = requireProvisionDeps(options);
       const { jobId } = request.params as { jobId: string };
@@ -184,7 +184,7 @@ export function registerInternalRoutes(
   // jobId nuevo y regenera el token (el contenedor se recrea).
   app.post(
     '/internal/provision/:jobId/retry',
-    { preHandler: requireInternalToken },
+    { schema: { hide: true }, preHandler: requireInternalToken },
     async (request, reply) => {
       const deps = requireProvisionDeps(options);
       const { jobId } = request.params as { jobId: string };
