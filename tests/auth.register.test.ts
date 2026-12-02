@@ -1,5 +1,6 @@
 import argon2 from 'argon2';
-import { beforeEach, describe, expect, it } from 'vitest';
+import request from 'supertest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { prisma } from '../src/config/prisma';
 import { CREDENTIALS, api } from './helpers/client';
 import { resetDb } from './helpers/db';
@@ -65,6 +66,32 @@ describe('POST /auth/register', () => {
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe('VALIDATION_ERROR');
     expect(res.body.error.details[0].field).toBe('email');
+  });
+
+  it('responde 404 con ALLOW_OPEN_REGISTRATION=false y no crea usuario', async () => {
+    const previous = process.env.ALLOW_OPEN_REGISTRATION;
+    process.env.ALLOW_OPEN_REGISTRATION = 'false';
+    vi.resetModules();
+
+    try {
+      const { app: closedApp } = await import('../src/app.js');
+      const res = await request(closedApp).post('/auth/register').send(CREDENTIALS);
+
+      expect(res.status).toBe(404);
+      expect(res.body).toEqual({
+        error: { code: 'NOT_FOUND', message: 'Ruta no encontrada' },
+      });
+
+      const count = await prisma.user.count();
+      expect(count).toBe(0);
+    } finally {
+      if (previous === undefined) {
+        delete process.env.ALLOW_OPEN_REGISTRATION;
+      } else {
+        process.env.ALLOW_OPEN_REGISTRATION = previous;
+      }
+      vi.resetModules();
+    }
   });
 });
 

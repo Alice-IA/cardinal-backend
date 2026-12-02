@@ -78,6 +78,12 @@ const rawSchema = z.object({
   PUBLIC_PORTAL_URL: z
     .url({ error: 'PUBLIC_PORTAL_URL debe ser una URL válida' })
     .optional(),
+  // Habilita el registro abierto legado en POST /auth/register.
+  // Por defecto false (la entrada pública es exclusivamente vía invitación beta).
+  ALLOW_OPEN_REGISTRATION: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
 });
 
 const parsed = rawSchema

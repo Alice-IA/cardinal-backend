@@ -111,6 +111,12 @@ describe('PublicUser extendido en login y register', () => {
       emailVerifiedAt: null,
     });
 
+    const verifiedAt = new Date();
+    await prisma.user.update({
+      where: { id: regRes.body.user.id as string },
+      data: { emailVerifiedAt: verifiedAt },
+    });
+
     const loginRes = await api().post('/auth/login').send({
       email: 'forma@example.com',
       password: 'una-contrasena-larga-123',
@@ -121,7 +127,7 @@ describe('PublicUser extendido en login y register', () => {
       email: 'forma@example.com',
       name: 'Forma',
       role: 'user',
-      emailVerifiedAt: null,
+      emailVerifiedAt: verifiedAt.toISOString(),
     });
   });
 });

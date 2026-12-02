@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import { prisma } from '../../src/config/prisma';
 
 /**
  * Cliente mínimo sobre `app.inject()` para reemplazar a supertest en la
@@ -180,6 +181,11 @@ export function makeAuthHelpers(app: FastifyInstance) {
         `register falló: ${registerRes.status} ${JSON.stringify(registerRes.body)}`,
       );
     }
+
+    await prisma.user.updateMany({
+      where: { email: credentials.email.trim().toLowerCase() },
+      data: { emailVerifiedAt: new Date() },
+    });
 
     const loginRes = await api().post('/auth/login').send({
       email: credentials.email,

@@ -1,5 +1,6 @@
 import type { CookieOptions, Request, Response } from 'express';
 import { env } from '../../config/env';
+import { notFound } from '../../utils/errors';
 import { getCurrentUser, login, register } from './auth.service';
 import { loginSchema, registerSchema } from './auth.schema';
 import {
@@ -52,6 +53,9 @@ const clearRefreshCookie = (res: Response): void => {
 };
 
 export async function registerController(req: Request, res: Response): Promise<void> {
+  if (!env.ALLOW_OPEN_REGISTRATION) {
+    throw notFound('Ruta no encontrada');
+  }
   const input = registerSchema.parse(req.body);
   const user = await register(input);
   res.status(201).json({ user });

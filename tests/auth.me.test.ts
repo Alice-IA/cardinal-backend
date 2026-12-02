@@ -34,7 +34,7 @@ describe('GET /auth/me', () => {
       email: CREDENTIALS.email,
       name: CREDENTIALS.name,
       role: 'user',
-      emailVerifiedAt: null,
+      emailVerifiedAt: expect.any(String),
     });
     expect(res.body.user).not.toHaveProperty('passwordHash');
   });

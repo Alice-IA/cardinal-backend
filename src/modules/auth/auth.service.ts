@@ -2,7 +2,12 @@ import type { User } from '@prisma/client';
 import { Prisma } from '@prisma/client';
 import argon2 from 'argon2';
 import { prisma } from '../../config/prisma';
-import { emailTaken, invalidCredentials, tokenInvalid } from '../../utils/errors';
+import {
+  emailNotVerified,
+  emailTaken,
+  invalidCredentials,
+  tokenInvalid,
+} from '../../utils/errors';
 import { issueRefreshToken, signAccessToken } from './token.service';
 import type { LoginInput, RegisterInput } from './auth.schema';
 
@@ -142,6 +147,12 @@ export async function login(
   if (!passwordOk) {
     await recordLoginAttempt(ip, input.email, false);
     throw invalidCredentials();
+  }
+
+  if (user.emailVerifiedAt === null) {
+    throw emailNotVerified(
+      'Debes verificar tu correo electrónico antes de iniciar sesión. Revisa tu correo.',
+    );
   }
 
   await recordLoginAttempt(ip, input.email, true);

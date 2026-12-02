@@ -35,3 +35,5 @@ process.env.WS_TICKET_SECRET ??= 'test_ws_ticket_secret_at_least_32_characters_l
 process.env.TOKEN_ENCRYPTION_KEY ??= 'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=';
 // Los tests que no verifican correo no ensucian var/emails/.
 process.env.EMAIL_TRANSPORT ??= 'none';
+// Permite correr las pruebas heredadas que ejercitan POST /auth/register.
+process.env.ALLOW_OPEN_REGISTRATION ??= 'true';

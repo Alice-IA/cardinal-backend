@@ -1,6 +1,7 @@
 import request from 'supertest';
 import type { Response } from 'supertest';
 import { app } from '../../src/app';
+import { prisma } from '../../src/config/prisma';
 
 export const REFRESH_COOKIE = 'refresh_token';
 
@@ -40,7 +41,19 @@ export const CREDENTIALS = {
   name: 'Ada',
 } as const;
 
-/** Registra + loguea y devuelve el access token y la cookie de refresh. */
+/** Marca un usuario como verificado en la BD de pruebas. */
+export async function verifyUserEmail(
+  email: string = CREDENTIALS.email,
+  verifiedAt: Date = new Date(),
+): Promise<Date> {
+  await prisma.user.updateMany({
+    where: { email: email.trim().toLowerCase() },
+    data: { emailVerifiedAt: verifiedAt },
+  });
+  return verifiedAt;
+}
+
+/** Registra + verifica + loguea y devuelve el access token y la cookie de refresh. */
 export async function registerAndLogin(
   overrides: Partial<{ email: string; password: string; name: string }> = {},
 ): Promise<{ accessToken: string; refreshCookie: string; userId: string }> {
@@ -50,6 +63,8 @@ export async function registerAndLogin(
   if (registerRes.status !== 201) {
     throw new Error(`register falló: ${registerRes.status} ${JSON.stringify(registerRes.body)}`);
   }
+
+  await verifyUserEmail(credentials.email);
 
   const loginRes = await api().post('/auth/login').send({
     email: credentials.email,

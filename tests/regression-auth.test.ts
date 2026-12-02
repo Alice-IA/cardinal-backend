@@ -11,6 +11,7 @@ import {
   refreshCookieHeader,
   refreshCookieRaw,
   registerAndLogin,
+  verifyUserEmail,
 } from './helpers/client';
 
 /**
@@ -157,6 +158,7 @@ const decodePayload = (token: string): Record<string, unknown> => {
 describe('POST /auth/login', () => {
   it('devuelve accessToken en el body y refreshToken en cookie httpOnly', async () => {
     await api().post('/auth/register').send(CREDENTIALS);
+    await verifyUserEmail(CREDENTIALS.email);
 
     const res = await login(CREDENTIALS.email, CREDENTIALS.password);
 
@@ -179,6 +181,7 @@ describe('POST /auth/login', () => {
 
   it('el access token sólo lleva sub, iat, exp y jti', async () => {
     await api().post('/auth/register').send(CREDENTIALS);
+    await verifyUserEmail(CREDENTIALS.email);
     const res = await login(CREDENTIALS.email, CREDENTIALS.password);
 
     expect(res.status, 'la app Fastify debe emitir el accessToken (fase 0a: stub 501)').toBe(200);
@@ -192,6 +195,7 @@ describe('POST /auth/login', () => {
 
   it('password incorrecta y email inexistente devuelven el MISMO cuerpo y status', async () => {
     await api().post('/auth/register').send(CREDENTIALS);
+    await verifyUserEmail(CREDENTIALS.email);
 
     const wrongPassword = await login(CREDENTIALS.email, 'contrasena-equivocada-123');
     const unknownEmail = await login('nadie@example.com', 'contrasena-equivocada-123');
@@ -207,6 +211,7 @@ describe('POST /auth/login', () => {
   it('ignora un refresh token entrante y no revoca la sesión previa', async () => {
     const register = await api().post('/auth/register').send(CREDENTIALS);
     expect(register.status).toBe(201);
+    await verifyUserEmail(CREDENTIALS.email);
 
     const firstLogin = await api()
       .post('/auth/login')
@@ -337,6 +342,7 @@ describe('POST /auth/logout', () => {
     const client = agent();
 
     await client.post('/auth/register').send(CREDENTIALS);
+    await verifyUserEmail(CREDENTIALS.email);
     const loginRes = await client
       .post('/auth/login')
       .send({ email: CREDENTIALS.email, password: CREDENTIALS.password });
@@ -357,6 +363,7 @@ describe('POST /auth/logout', () => {
   it('también falla el refresh si el cliente conserva la cookie revocada', async () => {
     const client = agent();
     await client.post('/auth/register').send(CREDENTIALS);
+    await verifyUserEmail(CREDENTIALS.email);
     const loginRes = await client
       .post('/auth/login')
       .send({ email: CREDENTIALS.email, password: CREDENTIALS.password });
@@ -411,7 +418,7 @@ describe('GET /auth/me', () => {
       email: CREDENTIALS.email,
       name: CREDENTIALS.name,
       role: 'user',
-      emailVerifiedAt: null,
+      emailVerifiedAt: expect.any(String),
     });
     expect(res.body.user).not.toHaveProperty('passwordHash');
   });
@@ -460,6 +467,7 @@ const attempt = (password: string) =>
 describe('rate limit de login', () => {
   it('el sexto login fallido devuelve 429', async () => {
     await api().post('/auth/register').send(CREDENTIALS);
+    await verifyUserEmail(CREDENTIALS.email);
 
     for (let i = 0; i < 5; i += 1) {
       const res = await attempt('contrasena-equivocada-123');
@@ -479,6 +487,7 @@ describe('rate limit de login', () => {
 
   it('un login exitoso resetea el contador de la combinación ip+email', async () => {
     await api().post('/auth/register').send(CREDENTIALS);
+    await verifyUserEmail(CREDENTIALS.email);
 
     for (let i = 0; i < 4; i += 1) {
       expect((await attempt('contrasena-equivocada-123')).status).toBe(401);

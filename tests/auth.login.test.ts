@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { CREDENTIALS, api, refreshCookieRaw } from './helpers/client';
+import { CREDENTIALS, api, refreshCookieRaw, verifyUserEmail } from './helpers/client';
 import { resetDb } from './helpers/db';
 
 beforeEach(async () => {
@@ -17,6 +17,7 @@ const decodePayload = (token: string): Record<string, unknown> => {
 describe('POST /auth/login', () => {
   it('devuelve accessToken en el body y refreshToken en cookie httpOnly', async () => {
     await api().post('/auth/register').send(CREDENTIALS);
+    await verifyUserEmail(CREDENTIALS.email);
 
     const res = await login(CREDENTIALS.email, CREDENTIALS.password);
 
@@ -39,6 +40,7 @@ describe('POST /auth/login', () => {
 
   it('el access token sólo lleva sub, iat, exp y jti', async () => {
     await api().post('/auth/register').send(CREDENTIALS);
+    await verifyUserEmail(CREDENTIALS.email);
     const res = await login(CREDENTIALS.email, CREDENTIALS.password);
 
     const payload = decodePayload(res.body.accessToken);
@@ -51,6 +53,7 @@ describe('POST /auth/login', () => {
 
   it('password incorrecta y email inexistente devuelven el MISMO cuerpo y status', async () => {
     await api().post('/auth/register').send(CREDENTIALS);
+    await verifyUserEmail(CREDENTIALS.email);
 
     const wrongPassword = await login(CREDENTIALS.email, 'contrasena-equivocada-123');
     const unknownEmail = await login('nadie@example.com', 'contrasena-equivocada-123');
@@ -66,6 +69,7 @@ describe('POST /auth/login', () => {
   it('ignora un refresh token entrante y no revoca la sesión previa', async () => {
     const register = await api().post('/auth/register').send(CREDENTIALS);
     expect(register.status).toBe(201);
+    await verifyUserEmail(CREDENTIALS.email);
 
     const firstLogin = await api()
       .post('/auth/login')
@@ -87,5 +91,30 @@ describe('POST /auth/login', () => {
       .post('/auth/refresh')
       .set('Cookie', previousCookie);
     expect(refreshWithPrevious.status).toBe(200);
+  });
+
+  it('rechaza con 403 EMAIL_NOT_VERIFIED cuando el correo no está verificado', async () => {
+    const register = await api().post('/auth/register').send(CREDENTIALS);
+    expect(register.status).toBe(201);
+
+    const res = await login(CREDENTIALS.email, CREDENTIALS.password);
+
+    expect(res.status).toBe(403);
+    expect(res.body.error.code).toBe('EMAIL_NOT_VERIFIED');
+    expect(res.body.error.message.toLowerCase()).toContain('correo');
+    expect(refreshCookieRaw(res)).toBeUndefined();
+  });
+
+  it('permite iniciar sesión cuando el correo ya fue verificado', async () => {
+    const register = await api().post('/auth/register').send(CREDENTIALS);
+    expect(register.status).toBe(201);
+
+    const verifiedAt = await verifyUserEmail(CREDENTIALS.email);
+    const res = await login(CREDENTIALS.email, CREDENTIALS.password);
+
+    expect(res.status).toBe(200);
+    expect(typeof res.body.accessToken).toBe('string');
+    expect(res.body.user.emailVerifiedAt).toBe(verifiedAt.toISOString());
+    expect(refreshCookieRaw(res)).toBeDefined();
   });
 });

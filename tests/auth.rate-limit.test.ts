@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { CREDENTIALS, api } from './helpers/client';
+import { CREDENTIALS, api, verifyUserEmail } from './helpers/client';
 import { resetDb } from './helpers/db';
 
 beforeEach(async () => {
@@ -12,6 +12,7 @@ const attempt = (password: string) =>
 describe('rate limit de login', () => {
   it('el sexto login fallido devuelve 429', async () => {
     await api().post('/auth/register').send(CREDENTIALS);
+    await verifyUserEmail(CREDENTIALS.email);
 
     for (let i = 0; i < 5; i += 1) {
       const res = await attempt('contrasena-equivocada-123');
@@ -31,6 +32,7 @@ describe('rate limit de login', () => {
 
   it('un login exitoso resetea el contador de la combinación ip+email', async () => {
     await api().post('/auth/register').send(CREDENTIALS);
+    await verifyUserEmail(CREDENTIALS.email);
 
     for (let i = 0; i < 4; i += 1) {
       expect((await attempt('contrasena-equivocada-123')).status).toBe(401);

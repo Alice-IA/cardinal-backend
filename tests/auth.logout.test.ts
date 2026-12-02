@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { prisma } from '../src/config/prisma';
-import { CREDENTIALS, agent, api } from './helpers/client';
+import { CREDENTIALS, agent, api, verifyUserEmail } from './helpers/client';
 import { resetDb } from './helpers/db';
 
 beforeEach(async () => {
@@ -12,6 +12,7 @@ describe('POST /auth/logout', () => {
     const client = agent();
 
     await client.post('/auth/register').send(CREDENTIALS);
+    await verifyUserEmail(CREDENTIALS.email);
     const login = await client
       .post('/auth/login')
       .send({ email: CREDENTIALS.email, password: CREDENTIALS.password });
@@ -32,6 +33,7 @@ describe('POST /auth/logout', () => {
   it('también falla el refresh si el cliente conserva la cookie revocada', async () => {
     const client = agent();
     await client.post('/auth/register').send(CREDENTIALS);
+    await verifyUserEmail(CREDENTIALS.email);
     const login = await client
       .post('/auth/login')
       .send({ email: CREDENTIALS.email, password: CREDENTIALS.password });
