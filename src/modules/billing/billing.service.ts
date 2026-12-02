@@ -333,8 +333,13 @@ export async function resumeUserSubscription(
       FOR UPDATE
     `;
 
+    const now = new Date();
     const current = rows[0];
-    if (!current || !current.cancelAtPeriodEnd) {
+    if (
+      !current ||
+      !current.cancelAtPeriodEnd ||
+      current.periodEnd.getTime() <= now.getTime()
+    ) {
       throw conflict('No hay una cancelación programada para reanudar');
     }
 
@@ -343,7 +348,7 @@ export async function resumeUserSubscription(
       data: { cancelAtPeriodEnd: false },
     });
 
-    return { subscription: toSubscriptionView(updated) };
+    return { subscription: toSubscriptionView(updated, now) };
   });
 }
 
