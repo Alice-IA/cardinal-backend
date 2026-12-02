@@ -365,7 +365,7 @@ El suscriptor pide respuestas rápidas. El operador necesita que el gasto de inf
 | Campo | Contenido |
 |---|---|
 | Atributo de calidad | Usabilidad |
-| Descripción | Una persona nueva completa el registro, verifica su correo y llega a su primera respuesta sin instrucciones y sin ayuda del operador. |
+| Descripción | Una persona nueva completa el registro, verifica su correo y llega a su primera respuesta sin instrucciones y sin ayuda del operador, con el servidor ya aprovisionado. El recorrido completo desde la invitación hasta el panel, que incluye el canje del código de promoción, se mide aparte en RNF-USA-02. |
 | Métrica | 8 de 10 personas nuevas, sin guía previa, completan el registro, la verificación y llegan a su primera respuesta en menos de 3 minutos, cronometrado desde la pantalla de registro. Ninguna necesita escribir al operador. |
 | Origen | Supuesto pendiente de validar con la beta. El número de personas y el umbral están por confirmar. |
 | Prioridad | Importante |
