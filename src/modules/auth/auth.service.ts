@@ -41,12 +41,16 @@ export interface PublicUser {
   id: string;
   email: string;
   name: string | null;
+  role: string;
+  emailVerifiedAt: string | null;
 }
 
-const toPublicUser = (user: User): PublicUser => ({
+export const toPublicUser = (user: User): PublicUser => ({
   id: user.id,
   email: user.email,
   name: user.name,
+  role: user.role,
+  emailVerifiedAt: user.emailVerifiedAt ? user.emailVerifiedAt.toISOString() : null,
 });
 
 /**

@@ -25,6 +25,7 @@ import { AppError, type ErrorDetail } from '../utils/errors';
 import { authUserPlugin } from './plugins/auth-user';
 import { registerAdminRoutes } from './routes/admin';
 import { registerApiRoutes } from './routes/api';
+import { registerBillingRoutes } from './routes/billing';
 
 /**
  * Códigos estables para errores 4xx que genera el propio Fastify (prefijo
@@ -228,6 +229,7 @@ export function buildControlPlaneApp(options: ControlPlaneOptions): FastifyInsta
       ticketDeps: options.ticketDeps,
       provisionDeps: options.provisionDeps,
     });
+    registerBillingRoutes(apiApp);
     registerAdminRoutes(apiApp, {
       emailSender: options.emailSender,
     });

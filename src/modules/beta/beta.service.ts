@@ -8,7 +8,7 @@ import {
   notFound,
   verificationInvalid,
 } from '../../utils/errors';
-import { hashPassword, type PublicUser } from '../auth/auth.service';
+import { hashPassword, toPublicUser, type PublicUser } from '../auth/auth.service';
 import {
   getEmailSender,
   renderInvitationEmail,
@@ -237,11 +237,7 @@ export async function registerWithInvitation(
         },
       });
 
-      return {
-        id: user.id,
-        email: user.email,
-        name: user.name,
-      };
+      return toPublicUser(user);
     });
   } catch (error) {
     if (isUniqueConstraintError(error, 'users_email_lower_key', ['email'])) {

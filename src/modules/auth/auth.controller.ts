@@ -66,7 +66,7 @@ export async function loginController(req: Request, res: Response): Promise<void
   const result = await login(input, req.ip ?? '0.0.0.0');
 
   setRefreshCookie(res, result.refreshToken, result.refreshExpiresAt);
-  res.status(200).json({ accessToken: result.accessToken });
+  res.status(200).json({ accessToken: result.accessToken, user: result.user });
 }
 
 export async function refreshController(req: Request, res: Response): Promise<void> {
