@@ -18,12 +18,19 @@ model User {
   passwordHash    String    @map("password_hash") @db.Text
   name            String?   @db.Text
   emailVerifiedAt DateTime? @map("email_verified_at") @db.Timestamptz(6)
+  // beta-onboarding: `user` | `admin`. El rol de operador se valida en el
+  // servidor; nunca se acepta desde el cliente.
+  role            String    @default("user") @db.Text
+  // `active` | `suspended`. Suspender corta el acceso sin borrar nada.
+  status          String    @default("active") @db.Text
   createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  containers    Container[]
-  agents        Agent[]
-  refreshTokens RefreshToken[]
+  containers         Container[]
+  agents             Agent[]
+  refreshTokens      RefreshToken[]
+  subscriptions      Subscription[]
+  emailVerifications EmailVerification[]
 
   @@index([email], map: "users_email_idx")  // ver nota abajo sobre lower(email)
   @@map("users")
@@ -140,4 +147,112 @@ model LoginAttempt {
   @@index([ip, email, createdAt], map: "login_attempts_rate_idx")
   @@index([createdAt], map: "login_attempts_created_idx")  // para purga
   @@map("login_attempts")
+}
+
+// ─────────────────────────────────────────────────────────────
+// Entrada a la beta (solicitud → aprobación → invitación → canje)
+//
+// La regla que sostiene todo: nadie llega a tener servidor sin una
+// aprobación del operador y un código canjeado desde el correo aprobado.
+// La unicidad del correo en minúsculas se hace con un índice funcional en
+// la migración (igual que users_email_lower_key), porque Prisma no puede
+// expresarla.
+// ─────────────────────────────────────────────────────────────
+model BetaApplication {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email     String    @db.Text
+  name      String?   @db.Text
+  reason    String?   @db.Text
+  // `pending` | `approved` | `rejected`
+  status    String    @default("pending") @db.Text
+  decidedBy String?   @map("decided_by") @db.Uuid
+  decidedAt DateTime? @map("decided_at") @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  invitations Invitation[]
+
+  @@index([status], map: "beta_applications_status_idx")
+  @@index([email], map: "beta_applications_email_idx")
+  @@map("beta_applications")
+}
+
+// Token de un solo uso. Se guarda el hash, nunca el token.
+model Invitation {
+  id            String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  applicationId String    @map("application_id") @db.Uuid
+  email         String    @db.Text
+  tokenHash     String    @unique @map("token_hash") @db.Text
+  promoCodeId   String    @map("promo_code_id") @db.Uuid
+  expiresAt     DateTime  @map("expires_at") @db.Timestamptz(6)
+  usedAt        DateTime? @map("used_at") @db.Timestamptz(6)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  application BetaApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  promoCode   PromoCode       @relation(fields: [promoCodeId], references: [id], onDelete: Restrict)
+
+  @@index([applicationId], map: "invitations_application_idx")
+  @@index([email], map: "invitations_email_idx")
+  @@map("invitations")
+}
+
+// El código viaja en el correo; aquí solo vive su hash. `codeHint` son los
+// últimos caracteres, para que soporte pueda identificar un código sin verlo.
+model PromoCode {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  codeHash       String   @unique @map("code_hash") @db.Text
+  codeHint       String   @map("code_hint") @db.Text
+  // Atado a la persona aprobada: no se canjea desde otro correo.
+  email          String   @db.Text
+  maxRedemptions Int      @default(1) @map("max_redemptions") @db.Integer
+  redemptions    Int      @default(0) @db.Integer
+  grantDays      Int      @default(30) @map("grant_days") @db.Integer
+  expiresAt      DateTime @map("expires_at") @db.Timestamptz(6)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  invitations   Invitation[]
+  subscriptions Subscription[]
+
+  @@index([email], map: "promo_codes_email_idx")
+  @@map("promo_codes")
+}
+
+// Una sola suscripción vigente por usuario: se garantiza con un índice
+// único parcial en la migración (status active|past_due).
+model Subscription {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId      String    @map("user_id") @db.Uuid
+  // `active` | `past_due` | `suspended` | `canceled`
+  status      String    @db.Text
+  // `promo` | `manual` | `stripe`
+  source      String    @db.Text
+  periodStart DateTime  @map("period_start") @db.Timestamptz(6)
+  periodEnd   DateTime  @map("period_end") @db.Timestamptz(6)
+  promoCodeId String?   @map("promo_code_id") @db.Uuid
+  canceledAt  DateTime? @map("canceled_at") @db.Timestamptz(6)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  promoCode PromoCode? @relation(fields: [promoCodeId], references: [id], onDelete: SetNull)
+
+  @@index([userId], map: "subscriptions_user_idx")
+  @@index([periodEnd], map: "subscriptions_period_end_idx")  // para el job de vencimiento
+  @@map("subscriptions")
+}
+
+// Código de verificación de correo (6 dígitos). Se guarda el hash y se
+// limita el número de intentos; sin eso, seis dígitos se adivinan.
+model EmailVerification {
+  id         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  codeHash   String    @map("code_hash") @db.Text
+  attempts   Int       @default(0) @db.Integer
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(6)
+  consumedAt DateTime? @map("consumed_at") @db.Timestamptz(6)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId], map: "email_verifications_user_idx")
+  @@map("email_verifications")
 }
