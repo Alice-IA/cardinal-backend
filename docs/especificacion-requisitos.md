@@ -3,33 +3,36 @@
 Sistema: ALICE (AliceAI), asistente personal con IA y memoria persistente
 Autor: Jesus Cendejas, matrícula 00544774
 Curso: Ingeniería de Software I (SIS3407), Universidad Anáhuac Querétaro
-Versión: 1.0
-Fecha de la última actualización: 1 de diciembre de 2026
+Versión: 1.1
+Fecha de la última actualización: 2 de diciembre de 2026
 
 ## 1. Propósito y alcance
 
 Propósito del documento: fijar qué debe hacer ALICE en la beta privada y con qué criterio se acepta cada parte. Sirve para tres cosas. Primero, que la dupla construya contra lo mismo. Segundo, que el operador apruebe o rechace una entrega sin discutir interpretaciones. Tercero, que las pruebas automatizadas del servicio de cuentas y las pruebas de contrato de la puerta pública tengan un origen escrito. El documento describe comportamiento observable, no diseño interno.
 
-Alcance del sistema: ALICE da a cada suscriptor una asistente con memoria que vive en un servidor propio del usuario, no en su computadora. Así funciona con la computadora apagada. El usuario conversa por una app de escritorio, con texto y voz, y la asistente recuerda lo hablado entre sesiones. El alcance incluye: el alta de cuentas con verificación de correo, el inicio y cierre de sesión, la validación del pago de 20 USD mensuales, el aprovisionamiento de un servidor por cuenta, la consulta del estado de ese servidor, la conversación en tiempo real, la descarga de archivos del espacio de trabajo, la actualización de la versión instalada y la exportación de la memoria antes de cancelar. También incluye la suspensión y la cancelación por impago, con aviso y siete días de gracia.
+Alcance del sistema: el recorrido del producto empieza antes del registro. Primero hay un formulario público de solicitud de acceso en el portal: cualquier persona pide un lugar en la beta sin crear cuenta. El operador aprueba o rechaza la solicitud desde su panel. Si la aprueba, sale un correo con un enlace de registro de un solo uso y un código de promoción ligado a ese correo. La persona crea su cuenta con ese enlace, verifica su correo con un código de seis dígitos y, en la pantalla de suscripción, canjea el código de promoción en lugar de una tarjeta, con lo que obtiene el primer mes sin costo. Ese canje activa la suscripción y dispara el alta de su servidor. De ahí en adelante, ALICE da a cada suscriptor una asistente con memoria que vive en un servidor propio del usuario, no en su computadora. Así funciona con la computadora apagada. El usuario conversa por una app de escritorio, con texto y voz, y la asistente recuerda lo hablado entre sesiones. El alcance incluye: la solicitud pública, la aprobación o el rechazo en el panel del operador, la invitación con enlace y código de promoción, el registro solo por invitación, la verificación del correo, el canje del código de promoción, el inicio y cierre de sesión, la validación del pago de 20 USD mensuales a partir del segundo mes, el aprovisionamiento de un servidor por cuenta, el panel del usuario con el estado de ese servidor, la fecha de vencimiento de su periodo y la descarga de la aplicación, la conversación en tiempo real, la descarga de archivos del espacio de trabajo, la actualización de la versión instalada y la exportación de la memoria antes de cancelar. También incluye el aviso previo al vencimiento con la solicitud de un método de pago, y la suspensión y la cancelación por impago, con aviso y siete días de gracia.
 
-Fuera del alcance: app para teléfono; más de una asistente por cuenta; memoria compartida entre usuarios; enlace temporal a una web que corre en el servidor de un usuario (ya existe en el prototipo, se especifica en la versión 2 de este documento); cobro automático con pasarela de pago; facturación y comprobantes fiscales; migración de memoria desde otros asistentes; idiomas distintos del español; acuerdo de nivel de servicio con reembolsos; panel de métricas de negocio.
+Fuera del alcance: app para teléfono; más de una asistente por cuenta; memoria compartida entre usuarios; enlace temporal a una web que corre en el servidor de un usuario (ya existe en el prototipo, se especifica en la versión 2 de este documento); cobro automático con pasarela de pago, que incluye el cargo del segundo mes y el alta de un método de pago que se cobre solo; facturación y comprobantes fiscales; migración de memoria desde otros asistentes; idiomas distintos del español; acuerdo de nivel de servicio con reembolsos; panel de métricas de negocio.
 
-Estado del proyecto al cierre de esta versión: pre-beta, en desarrollo. Existen pruebas automatizadas del servicio de cuentas y pruebas de contrato de la puerta pública. Falta cerrar el aprovisionamiento automático y el inicio de sesión en la app.
+Estado del proyecto al cierre de esta versión: pre-beta, en desarrollo. Existen pruebas automatizadas del servicio de cuentas y pruebas de contrato de la puerta pública. Falta cerrar el aprovisionamiento automático, el inicio de sesión en la app y el recorrido completo de solicitud, invitación, verificación y canje.
 
 ## 2. Usuarios y su contexto
 
-Hay tres tipos de usuario y un estado especial que cambia lo que cada uno puede hacer. El suscriptor es la persona que paga y conversa. El operador es Jesus, que valida pagos, aprueba altas y actualiza versiones durante la beta. El desarrollador es la dupla del curso, que construye y prueba. El suscriptor con pago vencido es el mismo suscriptor en otro momento, y su contexto cambia por completo: necesita salir con su memoria en la mano.
+Hay cuatro tipos de usuario y dos estados especiales que cambian lo que cada uno puede hacer. El solicitante pidió acceso desde el formulario público y todavía no tiene cuenta: solo puede esperar la respuesta del operador. El suscriptor es la persona aprobada que ya canjeó su código de promoción, tiene servidor y conversa. El operador es Jesus, que aprueba solicitudes, valida pagos y actualiza versiones durante la beta. El desarrollador es la dupla del curso, que construye y prueba. El suscriptor del primer mes sin método de pago es un estado del mismo suscriptor: entró con código de promoción y no dejó tarjeta, así que el sistema tiene que avisarle antes de que se acabe el mes y pedirle un método de pago. El suscriptor con pago vencido es otro estado: necesita salir con su memoria en la mano.
 
 | Usuario | Qué hace hoy sin el sistema | Qué espera del sistema |
 |---|---|---|
+| Solicitante (todavía sin cuenta) | Se entera de la beta por un conocido y escribe para pedir acceso. No sabe si lo van a aceptar ni cuándo. | Un formulario corto y público, que no le pida crear cuenta, y una confirmación clara de que su solicitud quedó recibida sin prometerle un lugar. |
 | Suscriptor (cliente de la beta privada) | Usa un asistente generalista en el navegador. Repite su contexto en cada conversación y pierde lo hablado al cerrar la pestaña. | Una asistente que lo recuerde entre sesiones, que esté disponible con su computadora apagada, que responda rápido y que no lo obligue a configurar nada técnico. |
 | Suscriptor con pago vencido | No tiene historial del servicio. Se entera del corte cuando el acceso ya no funciona. | Aviso con tiempo, una semana para resolverlo, acceso completo mientras tanto y una forma de guardar lo que su asistente recuerda antes de que se cierre. |
-| Operador del producto (Jesus) | Lleva el control de pagos y de servidores en hojas de cálculo y en la consola del proveedor. Entra por SSH para actualizar la versión instalada. | Un panel donde vea el estado de cada cuenta, valide un pago con un clic y actualice versiones sin entrar a las máquinas. Que un error de un usuario no lo obligue a revisar los demás. |
+| Operador del producto (Jesus) | Lleva el control de pagos y de servidores en hojas de cálculo y en la consola del proveedor. Entra por SSH para actualizar la versión instalada. | Un panel donde vea las solicitudes pendientes, apruebe o rechace con un clic, vea el estado de cada cuenta, valide un pago y actualice versiones sin entrar a las máquinas. Que un error de un usuario no lo obligue a revisar los demás. |
 | Desarrollador de la dupla | Prueba a mano contra un servidor de desarrollo y reconstruye casos cada vez. | Requisitos con criterio comprobable, pruebas que corran sin intervención y un ambiente donde pueda romper algo sin afectar a un suscriptor real. |
 
 Conflictos identificados entre usuarios:
 
-El suscriptor quiere entrar a conversar el mismo día que paga. El operador quiere validar el pago a mano y controlar el gasto, porque el proveedor de servidores cobra por mes adelantado y no permite borrar una máquina al instante, solo cancelar su renovación. Cada alta aprobada es un mes pagado aunque el usuario se arrepienta al día siguiente. La salida a este conflicto es el alta idempotente y un aviso claro de tiempo de espera, no un aprovisionamiento automático sin control.
+El solicitante quiere entrar a conversar el mismo día que pide acceso. El operador quiere revisar cada solicitud a mano y controlar el gasto, porque el proveedor de servidores cobra por mes adelantado y no permite borrar una máquina al instante, solo cancelar su renovación. Cada alta aprobada es un mes pagado aunque el usuario se arrepienta al día siguiente. La salida es una respuesta explícita a la solicitud, el alta idempotente y un aviso claro de tiempo de espera, no un aprovisionamiento automático sin control.
+
+El operador necesita que el código de promoción valga una sola vez y esté atado a la persona que aprobó. El usuario quiere compartirlo, sobre todo si no piensa usarlo o si quiere que un amigo pruebe la asistente. La salida es que el código quede ligado al correo aprobado, que no se pueda canjear dos veces y que la pantalla de suscripción diga con claridad que el código es personal y no un cupón para repartir.
 
 El suscriptor espera que al cancelar desaparezcan sus datos. El operador necesita conservar la memoria el tiempo suficiente para exportarla y para resolver un reclamo. La salida es la exportación antes de cancelar y la cancelación de la renovación en lugar del borrado inmediato de la máquina.
 
@@ -43,10 +46,10 @@ El suscriptor pide respuestas rápidas. El operador necesita que el gasto de inf
 
 | ID | Nombre | Prioridad | Origen |
 |---|---|---|---|
-| RF-001 | Registro de cuenta con verificación de correo | Imprescindible | Definido por el operador, noviembre 2026 |
+| RF-001 | Registro de cuenta solo con invitación, con enlace de un solo uso | Imprescindible | Definido por el operador, diciembre 2026 |
 | RF-002 | Inicio de sesión con sesión que sobrevive al cierre de la app | Imprescindible | Definido por el operador, noviembre 2026 |
 | RF-003 | Cierre de sesión que anula el acceso del dispositivo | Importante | Supuesto pendiente de validar con la beta |
-| RF-004 | Aprobación manual del pago como condición para aprovisionar | Imprescindible | Definido por el operador, noviembre 2026 |
+| RF-004 | Suscripción activa como condición para aprovisionar | Imprescindible | Definido por el operador, noviembre 2026 |
 | RF-005 | Aprovisionamiento de un servidor por cuenta, idempotente | Imprescindible | Definido por el operador, noviembre 2026 |
 | RF-006 | Consulta del estado del servidor desde la app | Imprescindible | Definido por el operador, noviembre 2026 |
 | RF-007 | Apertura de conversación con credencial de un solo uso | Imprescindible | Definido por el operador, noviembre 2026 |
@@ -55,18 +58,24 @@ El suscriptor pide respuestas rápidas. El operador necesita que el gasto de inf
 | RF-010 | Descarga de archivos del espacio de trabajo, limitada al propio | Importante | Definido por el operador, noviembre 2026 |
 | RF-011 | Exportación de la memoria antes de cancelar | Imprescindible | Definido por el operador, noviembre 2026 |
 | RF-012 | Suspensión y cancelación por impago tras el periodo de gracia | Imprescindible | Definido por el operador, noviembre 2026 |
+| RF-013 | Solicitud de acceso a la beta desde el formulario público | Importante | Definido por el operador, diciembre 2026 |
+| RF-014 | Aprobación o rechazo de la solicitud desde el panel del operador | Importante | Definido por el operador, diciembre 2026 |
+| RF-015 | Correo de invitación con enlace de registro y código de promoción | Imprescindible | Definido por el operador, diciembre 2026 |
+| RF-016 | Verificación del correo con un código de seis dígitos | Imprescindible | Definido por el operador, diciembre 2026 |
+| RF-017 | Canje del código de promoción sin tarjeta | Imprescindible | Definido por el operador, diciembre 2026 |
+| RF-018 | Panel del usuario con el estado del servidor, el vencimiento y la descarga | Importante | Definido por el operador, diciembre 2026 |
 
 ### 3.2 Fichas
 
-#### RF-001 Registro de cuenta con verificación de correo
+#### RF-001 Registro de cuenta solo con invitación, con enlace de un solo uso
 
 | Campo | Contenido |
 |---|---|
-| Descripción | Una persona crea su cuenta con su correo y una contraseña. El sistema le envía un mensaje con un enlace de verificación. La cuenta queda activa solo cuando la persona abre ese enlace. Mientras no lo abra, no puede entrar ni generar costos. |
-| Origen | Definido por el operador, noviembre 2026 |
+| Descripción | Solo se puede registrar quien recibió una invitación. La persona llega al registro desde el enlace de su correo de invitación, escribe su nombre, su correo y una contraseña, y la cuenta queda creada en estado sin verificar. El enlace es de un solo uso y caduca: abrirlo una segunda vez o después de su plazo no crea una cuenta. Sin invitación vigente no hay forma de registrarse. El correo del registro tiene que ser el mismo al que se envió la invitación. |
+| Origen | Definido por el operador, diciembre 2026. El plazo de caducidad del enlace lo fija el operador y todavía no está escrito en este documento. |
 | Prioridad | Imprescindible |
-| Criterio de aceptación | Con un correo nuevo, la cuenta creada no permite entrar y la app muestra "verifica tu correo". Al abrir el enlace, el mismo correo y la misma contraseña entran sin pasos extra. Un enlace usado dos veces se rechaza con un mensaje claro. Un correo ya registrado no crea una segunda cuenta. |
-| Relacionado con | RF-004, CU-01, RNF-USA-01 |
+| Criterio de aceptación | Con una invitación vigente, el registro crea la cuenta sin verificar y la app muestra "verifica tu correo". El mismo enlace abierto una segunda vez se rechaza con un mensaje claro. Un enlace usado después de su caducidad se rechaza igual. Pedir el registro sin invitación no muestra el formulario. Un correo ya registrado no crea una segunda cuenta. Después de verificar, el mismo correo y la misma contraseña entran sin pasos extra. |
+| Relacionado con | RF-015, RF-016, CU-01, CU-10, RNF-SEG-04 |
 
 #### RF-002 Inicio de sesión con sesión que sobrevive al cierre de la app
 
@@ -88,15 +97,15 @@ El suscriptor pide respuestas rápidas. El operador necesita que el gasto de inf
 | Criterio de aceptación | Después de cerrar sesión en la app, reabrirla pide la contraseña. Una petición hecha con la credencial de renovación que se usaba antes del cierre se rechaza. Una segunda computadora con la misma cuenta sigue dentro. |
 | Relacionado con | RF-002, CU-02, RNF-SEG-03 |
 
-#### RF-004 Aprobación manual del pago como condición para aprovisionar
+#### RF-004 Suscripción activa como condición para aprovisionar
 
 | Campo | Contenido |
 |---|---|
-| Descripción | En la beta privada, el operador marca desde el panel de administración que el pago de una cuenta está validado. Antes de esa marca, el sistema no crea infraestructura para esa cuenta. La marca queda registrada con fecha, hora y autor. El primer mes lo paga el operador, así que la marca es un acto de control y no un cobro. |
-| Origen | Definido por el operador, noviembre 2026 |
+| Descripción | En la beta privada, el operador marca desde el panel de administración que el pago de una cuenta está validado. Antes de esa marca, el sistema no crea infraestructura para esa cuenta. La marca queda registrada con fecha, hora y autor. En el flujo de lanzamiento el primer mes no se cobra: la aprobación de la solicitud y el canje del código de promoción cubren esa marca para el primer mes, y el alta arranca sin una segunda intervención del operador. Del segundo mes en adelante la marca vuelve a ser un acto manual del operador. |
+| Origen | Definido por el operador, noviembre 2026. La equivalencia entre canje del código y marca de pago del primer mes es del operador, diciembre 2026. |
 | Prioridad | Imprescindible |
-| Criterio de aceptación | Con una cuenta verificada y sin marca de pago, no existe servidor y la app muestra "pago pendiente". Al marcar el pago, el alta arranca sin otra acción del suscriptor. Si la marca se retira antes de que exista el servidor, el alta se detiene. El registro de la marca incluye fecha, hora y correo del operador. |
-| Relacionado con | RF-005, RF-006, CU-03 |
+| Criterio de aceptación | Con una cuenta verificada y sin marca de pago ni código canjeado, no existe servidor y la app muestra "pago pendiente". Al marcar el pago, el alta arranca sin otra acción del suscriptor. Con un código de promoción válido canjeado, el alta arranca sin una segunda marca. Si la marca se retira antes de que exista el servidor, el alta se detiene. El registro de la marca incluye fecha, hora y correo del operador. |
+| Relacionado con | RF-005, RF-006, RF-017, CU-03, CU-10 |
 
 #### RF-005 Aprovisionamiento de un servidor por cuenta, idempotente
 
@@ -172,11 +181,71 @@ El suscriptor pide respuestas rápidas. El operador necesita que el gasto de inf
 
 | Campo | Contenido |
 |---|---|
-| Descripción | Cuando el pago no se valida en la fecha, el sistema avisa, deja siete días de gracia con acceso completo y solo al final cancela la suscripción. Al cancelar, el servidor se apaga y el acceso queda cerrado. La máquina no se destruye: se cancela su renovación, porque el proveedor no permite borrarla al instante. |
-| Origen | Definido por el operador, noviembre 2026. Los siete días son decisión del operador. El medio del aviso sigue como supuesto pendiente de validar con la beta. |
+| Descripción | Cuando el pago no se valida en la fecha, el sistema avisa, deja siete días de gracia con acceso completo y solo al final cancela la suscripción. Al cancelar, el servidor se apaga y el acceso queda cerrado. La máquina no se destruye: se cancela su renovación, porque el proveedor no permite borrarla al instante. Quien entró con código de promoción no dejó tarjeta, así que este mismo requisito cubre el caso del primer mes: unos días antes del vencimiento el sistema avisa y pide agregar un método de pago, y la suspensión ocurre solo si llega la fecha sin método de pago y sin pago validado. |
+| Origen | Definido por el operador, noviembre 2026. El aviso previo al vencimiento y la solicitud de un método de pago cuando no hay ninguno registrado son del operador, diciembre 2026. Los siete días son decisión del operador. El medio del aviso sigue como supuesto pendiente de validar con la beta. |
 | Prioridad | Imprescindible |
-| Criterio de aceptación | Con el pago sin validar, la cuenta recibe el aviso y conserva acceso completo durante siete días. Al octavo día queda suspendida, el chat se cierra y el mensaje explica el motivo y ofrece exportar. Si el pago se valida dentro de la gracia, la cuenta sigue sin interrupción y el aviso desaparece. Una cuenta reactivada vuelve a usar el servidor que ya tenía, sin crear otro. |
-| Relacionado con | RF-011, RF-006, CU-08 |
+| Criterio de aceptación | Con el pago sin validar, la cuenta recibe el aviso y conserva acceso completo durante siete días. Al octavo día queda suspendida, el chat se cierra y el mensaje explica el motivo y ofrece exportar. Con una cuenta del primer mes y sin método de pago, el aviso llega antes de la fecha de vencimiento y pide agregar uno; si nadie lo agrega, la cuenta entra al periodo de gracia en la fecha y se suspende al octavo día. Si el pago se valida o se agrega el método de pago dentro de la gracia, la cuenta sigue sin interrupción y el aviso desaparece. Una cuenta reactivada vuelve a usar el servidor que ya tenía, sin crear otro. |
+| Relacionado con | RF-011, RF-006, RF-018, CU-08 |
+
+#### RF-013 Solicitud de acceso a la beta desde el formulario público
+
+| Campo | Contenido |
+|---|---|
+| Descripción | Cualquier persona pide acceso a la beta desde el portal, sin crear cuenta. El formulario pide nombre, correo y motivo. Al enviarlo, la pantalla confirma que la solicitud quedó recibida y dice que falta la revisión del operador. No promete que la persona quede dentro ni da una fecha de respuesta. Una persona pide una sola vez con el mismo correo. |
+| Origen | Definido por el operador, diciembre 2026. Si la solicitud debe avisar por correo que quedó recibida sigue como supuesto pendiente de validar con la beta. |
+| Prioridad | Importante |
+| Criterio de aceptación | Con los tres campos llenos, el envío guarda la solicitud y la pantalla muestra que quedó recibida y en revisión, sin decir "aprobada". Sin correo válido, el formulario no se envía y explica por qué. Enviar dos veces el mismo correo no crea una segunda solicitud. Un correo que ya tiene cuenta o invitación vigente no puede pedir acceso otra vez. |
+| Relacionado con | RF-014, RF-015, CU-09, RNF-USA-02 |
+
+#### RF-014 Aprobación o rechazo de la solicitud desde el panel del operador
+
+| Campo | Contenido |
+|---|---|
+| Descripción | El operador ve en su panel las solicitudes recibidas y aprueba o rechaza cada una. Por cada correo hay un solo registro: si la misma persona pide acceso dos veces, no aparece dos veces en la lista ni se le aprueba dos veces. La decisión queda registrada con fecha, hora y autor. Al aprobar, la solicitud pasa a la invitación. Al rechazar, no se envía nada más a esa persona. |
+| Origen | Definido por el operador, diciembre 2026. Si el rechazo se avisa por correo sigue como supuesto pendiente de validar con la beta. |
+| Prioridad | Importante |
+| Criterio de aceptación | Con dos solicitudes del mismo correo, el panel muestra una sola fila y una sola decisión. Al aprobar, el estado cambia a "aprobada" con fecha, hora y correo del operador, y sale la invitación. Al rechazar, el estado queda "rechazada" y no se envía invitación. Una solicitud ya decidida no se puede aprobar dos veces. |
+| Relacionado con | RF-013, RF-015, CU-09, RNF-USA-02 |
+
+#### RF-015 Correo de invitación con enlace de registro y código de promoción
+
+| Campo | Contenido |
+|---|---|
+| Descripción | Al aprobar una solicitud, el sistema manda un correo al correo aprobado con dos cosas: un enlace de registro de un solo uso, que caduca, y un código de promoción atado a ese correo. El enlace y el código valen solo para esa persona y para ese correo. El correo es el único destinatario de la invitación. |
+| Origen | Definido por el operador, diciembre 2026. El plazo de caducidad del enlace y la forma del código de promoción están pendientes de definir con el operador. |
+| Prioridad | Imprescindible |
+| Criterio de aceptación | Con una solicitud aprobada, el correo llega al correo aprobado y contiene un enlace de registro y un código de promoción. El enlace abre el registro de RF-001. Un segundo uso del mismo enlace se rechaza. El código recibido no sirve en una cuenta con otro correo. Si el correo no llega, el operador puede reenviar la invitación desde el panel sin abrir una segunda solicitud ni una segunda aprobación. |
+| Relacionado con | RF-001, RF-014, RF-017, CU-09, CU-10, RNF-SEG-04 |
+
+#### RF-016 Verificación del correo con un código de seis dígitos
+
+| Campo | Contenido |
+|---|---|
+| Descripción | Al crear la cuenta, el sistema envía al correo un código de seis dígitos. La cuenta no queda activa hasta que la persona escribe ese código en la app. El código caduca y se puede pedir otro, con un límite de intentos por hora. Mientras no verifique, la persona no entra, no canjea nada y la cuenta no genera costos. |
+| Origen | Definido por el operador, diciembre 2026. El plazo de caducidad del código y el límite de intentos por hora están pendientes de definir con el operador. |
+| Prioridad | Imprescindible |
+| Criterio de aceptación | Con la cuenta recién creada, entrar sin verificar se rechaza y la app muestra "verifica tu correo". Con el código correcto, la cuenta queda activa y la sesión abre. Un código ya usado se rechaza. Un código vencido se rechaza y la app ofrece pedir otro. Al pasar el límite de intentos, se rechaza el código y la app avisa cuándo puede pedir otro. Un código pedido para un correo no sirve en otro. |
+| Relacionado con | RF-001, RF-017, CU-10, RNF-USA-02 |
+
+#### RF-017 Canje del código de promoción sin tarjeta
+
+| Campo | Contenido |
+|---|---|
+| Descripción | En la pantalla de suscripción, la persona escribe el código de promoción en lugar de una tarjeta. Si el código es válido, la suscripción queda activa por un mes sin costo y el alta del servidor arranca sola. Un código no se puede canjear dos veces, ni desde una cuenta con un correo distinto al aprobado. Nadie deja método de pago en este paso y la pantalla lo dice antes de canjear. |
+| Origen | Definido por el operador, diciembre 2026. Falta que el operador confirme si el mes se cuenta desde el canje o desde la aprobación de la solicitud. |
+| Prioridad | Imprescindible |
+| Criterio de aceptación | Con una cuenta verificada del correo aprobado y un código válido, el canje activa la suscripción por un mes y dispara el alta del servidor; el panel muestra "creando". El mismo código canjeado una segunda vez se rechaza. El código canjeado desde una cuenta con otro correo se rechaza y no activa nada. Un código caducado se rechaza con un mensaje claro. Al terminar el canje, la cuenta no tiene método de pago registrado y la app lo advierte junto con la fecha de vencimiento. |
+| Relacionado con | RF-004, RF-005, RF-012, RF-015, RF-018, CU-10, RNF-SEG-04 |
+
+#### RF-018 Panel del usuario con el estado del servidor, el vencimiento y la descarga
+
+| Campo | Contenido |
+|---|---|
+| Descripción | Al entrar, la persona cae en su panel y no en la conversación. Es la misma pantalla de estado de RF-006, ahora con la etapa previa: el panel muestra el estado del servidor como solicitud aprobada, creando, listo, con error o suspendido. Muestra también la fecha en que vence su periodo y un botón para descargar la aplicación de escritorio. Cuando el estado es "listo", desde el mismo panel abre la conversación. |
+| Origen | Definido por el operador, diciembre 2026. Los sistemas operativos que cubre la descarga y el formato del instalador siguen como supuesto pendiente de validar con la beta. |
+| Prioridad | Importante |
+| Criterio de aceptación | Con una cuenta aprobada que todavía no canjea, el panel muestra "solicitud aprobada". Después del canje cambia solo a "creando" y luego a "listo", sin reiniciar la app. La fecha de vencimiento mostrada es la del mes que se activó con el código. El botón de descarga entrega el instalador de la aplicación y la aplicación instalada abre con esa cuenta. Con la cuenta suspendida, el panel muestra "suspendido" y la conversación queda cerrada. |
+| Relacionado con | RF-006, RF-012, RF-017, RF-005, CU-10, CU-11, RNF-USA-02 |
 
 ## 4. Requisitos no funcionales
 
@@ -187,10 +256,12 @@ El suscriptor pide respuestas rápidas. El operador necesita que el gasto de inf
 | RNF-SEG-01 | Seguridad | Aislamiento entre cuentas | Imprescindible | Definido por el operador, noviembre 2026 |
 | RNF-SEG-02 | Seguridad | Credenciales de capacidad nunca en claro | Imprescindible | Definido por el operador, noviembre 2026 |
 | RNF-SEG-03 | Seguridad | Credenciales de vida corta y de un solo uso | Imprescindible | Definido por el operador, noviembre 2026 |
+| RNF-SEG-04 | Seguridad | Invitación y código de promoción de un solo uso | Imprescindible | Definido por el operador, diciembre 2026 |
 | RNF-DIS-01 | Disponibilidad | Arranque autónomo del servicio | Imprescindible | Definido por el operador, noviembre 2026 |
 | RNF-DIS-02 | Disponibilidad | Recuperación sin pérdida de memoria | Imprescindible | Supuesto pendiente de validar con la beta |
 | RNF-REN-01 | Rendimiento | Primer fragmento de respuesta | Imprescindible | Definido por el operador, noviembre 2026 |
 | RNF-USA-01 | Usabilidad | Alta sin ayuda en menos de 3 minutos | Importante | Supuesto pendiente de validar con la beta |
+| RNF-USA-02 | Usabilidad | Recorrido completo hasta el panel en menos de 5 minutos | Importante | Supuesto pendiente de validar con la beta |
 | RNF-MAN-01 | Mantenibilidad | Actualización masiva sin acceso manual | Importante | Definido por el operador, noviembre 2026 |
 | RNF-ESC-01 | Escalabilidad y costo | Presupuesto de inferencia por cuenta | Imprescindible | Definido por el operador, noviembre 2026 |
 | RNF-ESC-02 | Escalabilidad y costo | Costo de infraestructura por cuenta | Importante | Supuesto pendiente de validar con la beta |
@@ -234,6 +305,18 @@ El suscriptor pide respuestas rápidas. El operador necesita que el gasto de inf
 | Prioridad | Imprescindible |
 | Por qué importa | Un enlace o una credencial filtrada no debe abrir la memoria de nadie por tiempo indefinido. |
 | Afecta a | RF-002, RF-003, RF-007, CU-02, CU-04 |
+
+##### RNF-SEG-04 Invitación y código de promoción de un solo uso
+
+| Campo | Contenido |
+|---|---|
+| Atributo de calidad | Seguridad |
+| Descripción | Ni el enlace de invitación ni el código de promoción se pueden usar dos veces. Después de caducar quedan inutilizables: no los canjea nadie, ni el dueño del correo. Un código ya canjeado no vuelve a servir aunque se escriba otra vez, y no sirve en una cuenta con otro correo. |
+| Métrica | En una prueba de 5 intentos de reuso por enlace de invitación y por código de promoción, 0 reutilizaciones exitosas. Con el enlace o el código ya caducados, 5 de 5 intentos de registro o canje se rechazan. Cero excepciones en la corrida de aceptación. |
+| Origen | Definido por el operador, diciembre 2026 |
+| Prioridad | Imprescindible |
+| Por qué importa | Un código que se puede repetir o compartir convierte el primer mes gratis en un mes gratis para cualquiera, y cada canje levanta una máquina que el operador ya pagó por mes adelantado. |
+| Afecta a | RF-001, RF-015, RF-017, CU-09, CU-10 |
 
 #### Disponibilidad
 
@@ -289,6 +372,18 @@ El suscriptor pide respuestas rápidas. El operador necesita que el gasto de inf
 | Por qué importa | En la beta cada alta la revisa una persona. Si el usuario se atora, el operador se convierte en soporte de tiempo completo. |
 | Afecta a | RF-001, RF-002, RF-006, CU-01, CU-02 |
 
+##### RNF-USA-02 Recorrido completo hasta el panel en menos de 5 minutos
+
+| Campo | Contenido |
+|---|---|
+| Atributo de calidad | Usabilidad |
+| Descripción | Una persona ya aprobada recorre sin ayuda el registro, la verificación del correo y el canje del código de promoción, y llega a su panel. No escribe al operador y no necesita instrucciones aparte del correo de invitación. |
+| Métrica | El 100% de los recorridos de la prueba de aceptación completa registro, verificación, canje y llegada al panel en menos de 5 minutos, cronometrado desde que la persona abre el enlace del correo de invitación. Cero personas piden ayuda al operador durante el recorrido. |
+| Origen | Supuesto pendiente de validar con la beta. El umbral de 5 minutos es del operador; falta medirlo con personas reales. |
+| Prioridad | Importante |
+| Por qué importa | Cada paso extra entre la aprobación y el panel es una persona que escribe al operador o abandona antes de canjear. En la beta el operador es una sola persona. |
+| Afecta a | RF-001, RF-016, RF-017, RF-018, CU-10, CU-11 |
+
 #### Mantenibilidad
 
 ##### RNF-MAN-01 Actualización masiva sin acceso manual
@@ -338,14 +433,14 @@ Actor: persona nueva. Objetivo: tener una cuenta verificada y lista para el alta
 Precondición: la persona recibió una invitación a la beta privada y tiene un correo válido.
 
 Flujo principal:
-1. La persona abre la app y elige crear cuenta.
-2. Escribe su nombre, su correo y una contraseña.
-3. El sistema crea la cuenta en estado sin verificar y envía un mensaje con un enlace.
-4. La persona abre el enlace desde su correo.
+1. La persona abre el enlace de registro que llegó a su correo de invitación.
+2. Escribe su nombre, el correo al que llegó la invitación y una contraseña.
+3. El sistema crea la cuenta en estado sin verificar y envía un código de seis dígitos al correo.
+4. La persona escribe el código en la app.
 5. El sistema marca la cuenta como verificada y la app permite entrar.
-6. La app muestra "pago pendiente" y explica que el alta arranca cuando el operador valide el pago.
+6. La app abre la pantalla de suscripción y pide el código de promoción.
 
-Flujo alterno de error: si el correo ya está registrado, no se crea otra cuenta y se ofrece recuperar el acceso. Si el enlace caducó o ya se usó, se rechaza y se puede pedir otro. Si el mensaje no llega en 5 minutos, la app ofrece reenviarlo con un límite de intentos por hora.
+Flujo alterno de error: si el correo ya está registrado, no se crea otra cuenta y se ofrece recuperar el acceso. Si el enlace ya se usó o caducó, se rechaza y la persona tiene que pedir otra invitación al operador. Si el código de verificación es incorrecto o caducó, se rechaza y se puede pedir otro con un límite de intentos. Si el mensaje no llega en 5 minutos, la app ofrece reenviarlo con un límite de intentos por hora.
 
 ### CU-02 Iniciar sesión, reabrir la app y cerrar sesión
 
@@ -363,11 +458,11 @@ Flujo principal:
 
 Flujo alterno de error: con contraseña incorrecta, se rechaza sin decir si el correo existe y la espera crece con cada intento. Con la credencial de renovación vencida, la app pide la contraseña otra vez. Si llega una credencial de renovación ya usada, se anula la cadena completa de esa sesión y se pide la contraseña. Sin red, la app no cierra la sesión: solo avisa.
 
-### CU-03 Aprobar el pago y poner el servidor en marcha
+### CU-03 Activar la suscripción y poner el servidor en marcha
 
 Actor: operador del producto. Participa el suscriptor. Objetivo: que la cuenta tenga su servidor y pueda conversar.
 
-Precondición: cuenta verificada y pago recibido por fuera del sistema. En la beta, el primer mes lo paga el operador.
+Precondición: cuenta verificada y suscripción activa, por canje del código de promoción o por validación del pago hecha por el operador. En la beta, el primer mes lo cubre el código de promoción.
 
 Flujo principal:
 1. El operador abre el panel de administración y busca la cuenta.
@@ -458,29 +553,86 @@ Flujo principal:
 
 Flujo alterno de error: con el pago validado el séptimo día, la cuenta no se interrumpe y el aviso se retira. Si el suscriptor pide exportar durante la suspensión, se permite una última descarga antes del cierre definitivo. Si el operador reactiva una cuenta cancelada, se levanta el servidor que ya existía y no se crea otro.
 
+### CU-09 Solicitar acceso a la beta
+
+Actor: solicitante, persona que todavía no tiene cuenta. Objetivo: pedir un lugar en la beta y quedar seguro de que su solicitud se recibió.
+
+Precondición: ninguna. No hace falta cuenta ni invitación.
+
+Flujo principal:
+1. La persona abre el portal y elige pedir acceso.
+2. Llena nombre, correo y motivo.
+3. Envía el formulario.
+4. El sistema guarda la solicitud ligada a ese correo.
+5. La pantalla confirma que la solicitud quedó recibida y que falta la revisión del operador.
+6. La persona espera el correo de invitación.
+
+Flujo alterno de error: si el correo ya tiene una solicitud, no se crea otra y se avisa que ya está registrada. Si el correo ya tiene cuenta o invitación vigente, se rechaza con un mensaje que manda a iniciar sesión. Si el nombre o el motivo van vacíos, el formulario no se envía y marca el campo. Si el envío falla por red, se avisa y se conserva lo escrito para reintentar.
+
+### CU-10 Verificar el correo y canjear el código de promoción
+
+Actor: persona aprobada. Participa el operador, que aprobó su solicitud. Objetivo: dejar la cuenta activa, con el primer mes sin costo y con su servidor en marcha.
+
+Precondición: la solicitud fue aprobada y la persona recibió el correo de invitación con el enlace de registro y el código de promoción.
+
+Flujo principal:
+1. La persona abre el enlace de registro de su correo de invitación.
+2. Escribe su nombre, el correo aprobado y una contraseña.
+3. El sistema crea la cuenta sin verificar y envía un código de seis dígitos a ese correo.
+4. La persona escribe el código y la cuenta queda verificada.
+5. La app abre la pantalla de suscripción con el campo para el código de promoción.
+6. La persona escribe el código que recibió y lo canjea.
+7. El sistema activa la suscripción por un mes sin costo, sin pedir tarjeta, y dispara el alta del servidor.
+8. La persona cae en su panel y ve el estado de su servidor.
+
+Flujo alterno de error: con el enlace ya usado o caducado, se rechaza y se le pide al operador otra invitación. Con el código de verificación incorrecto o vencido, se rechaza y se puede pedir otro hasta el límite de intentos. Con un código de promoción de otro correo, ya canjeado o caducado, se rechaza sin activar nada y la pantalla explica el motivo. Si el alta del servidor falla, el panel queda en "con error" con botón de reintento y la suscripción sigue activa.
+
+### CU-11 Descargar la aplicación desde el panel
+
+Actor: suscriptor. Objetivo: tener la aplicación instalada en su computadora y abrirla con su cuenta.
+
+Precondición: cuenta verificada y sesión abierta.
+
+Flujo principal:
+1. La persona entra a su panel.
+2. Elige descargar la aplicación.
+3. El sistema entrega el instalador de la aplicación.
+4. La descarga empieza y termina.
+5. La persona instala, abre la aplicación y entra con su cuenta.
+
+Flujo alterno de error: si la descarga se corta, se puede reiniciar sin afectar la cuenta. Si la sesión se cerró, el panel pide entrar otra vez antes de descargar. Si la cuenta está suspendida, la descarga se rechaza y el panel explica el motivo. Si no hay instalador para el sistema operativo del equipo, el panel lo dice y ofrece escribir al operador.
+
 ## 6. Trazabilidad
 
 | Requisito | Origen | Caso de uso | Elemento del prototipo |
 |---|---|---|---|
-| RF-001 | Definido por el operador, noviembre 2026 | CU-01 | Pantalla de registro y pantalla de verificación de correo |
+| RF-001 | Definido por el operador, diciembre 2026 | CU-01, CU-10 | Pantalla de registro por invitación y pantalla de verificación de correo |
 | RF-002 | Definido por el operador, noviembre 2026 | CU-02 | Pantalla de inicio de sesión |
 | RF-003 | Supuesto pendiente de validar con la beta | CU-02 | Pantalla de cuenta, opción cerrar sesión |
-| RF-004 | Definido por el operador, noviembre 2026 | CU-03 | Panel de administración, ficha de cuenta |
-| RF-005 | Definido por el operador, noviembre 2026 | CU-03 | Panel de administración, registro de aprovisionamiento |
+| RF-004 | Definido por el operador, noviembre 2026 | CU-03, CU-10 | Panel de administración, ficha de cuenta |
+| RF-005 | Definido por el operador, noviembre 2026 | CU-03, CU-10 | Panel de administración, registro de aprovisionamiento |
 | RF-006 | Definido por el operador, noviembre 2026 | CU-03, CU-08 | Pantalla de estado del servidor |
 | RF-007 | Definido por el operador, noviembre 2026 | CU-04 | Pantalla de chat, apertura de la conversación |
 | RF-008 | Definido por el operador, noviembre 2026 | CU-04 | Pantalla de chat |
 | RF-009 | Definido por el operador, noviembre 2026 | CU-06 | Panel de administración, ficha de versión |
 | RF-010 | Definido por el operador, noviembre 2026 | CU-05 | Pantalla de archivos del espacio de trabajo |
 | RF-011 | Definido por el operador, noviembre 2026 | CU-07 | Pantalla de exportación de memoria y aviso de pago |
-| RF-012 | Definido por el operador, noviembre 2026 | CU-08 | Aviso de pago y pantalla de estado del servidor |
+| RF-012 | Definido por el operador, noviembre 2026 | CU-08 | Aviso de pago, panel del usuario y pantalla de estado del servidor |
+| RF-013 | Definido por el operador, diciembre 2026 | CU-09 | Formulario público de solicitud de acceso |
+| RF-014 | Definido por el operador, diciembre 2026 | CU-09 | Panel de aprobación del operador |
+| RF-015 | Definido por el operador, diciembre 2026 | CU-09, CU-10 | Correo de invitación y panel de aprobación del operador |
+| RF-016 | Definido por el operador, diciembre 2026 | CU-01, CU-10 | Pantalla de verificación de correo |
+| RF-017 | Definido por el operador, diciembre 2026 | CU-10 | Pantalla de suscripción con campo de código |
+| RF-018 | Definido por el operador, diciembre 2026 | CU-10, CU-11 | Panel del usuario con estado del servidor, fecha de vencimiento y descarga |
 | RNF-SEG-01 | Definido por el operador, noviembre 2026 | CU-04, CU-05 | Suite de aislamiento entre dos cuentas y pantalla de chat |
 | RNF-SEG-02 | Definido por el operador, noviembre 2026 | CU-03, CU-06 | Registro de aprovisionamiento y servicio de administración del servidor |
 | RNF-SEG-03 | Definido por el operador, noviembre 2026 | CU-02, CU-04 | Pantalla de inicio de sesión y pantalla de chat |
+| RNF-SEG-04 | Definido por el operador, diciembre 2026 | CU-09, CU-10 | Correo de invitación, pantalla de registro y pantalla de suscripción con campo de código |
 | RNF-DIS-01 | Definido por el operador, noviembre 2026 | CU-04 | Pantalla de chat después de un reinicio del servidor |
 | RNF-DIS-02 | Supuesto pendiente de validar con la beta | CU-04, CU-07 | Pantalla de exportación de memoria |
 | RNF-REN-01 | Definido por el operador, noviembre 2026 | CU-04 | Pantalla de chat, primer fragmento de respuesta |
 | RNF-USA-01 | Supuesto pendiente de validar con la beta | CU-01, CU-02 | Pantalla de registro y pantalla de inicio de sesión |
+| RNF-USA-02 | Supuesto pendiente de validar con la beta | CU-10, CU-11 | Pantalla de registro, pantalla de verificación de correo y panel del usuario |
 | RNF-MAN-01 | Definido por el operador, noviembre 2026 | CU-06 | Panel de administración, actualización por versión |
 | RNF-ESC-01 | Definido por el operador, noviembre 2026 | CU-04, CU-08 | Pantalla de chat, aviso de presupuesto agotado |
 | RNF-ESC-02 | Supuesto pendiente de validar con la beta | CU-03, CU-08 | Panel de administración, costo por cuenta |
@@ -490,16 +642,17 @@ Flujo alterno de error: con el pago validado el séptimo día, la cuenta no se i
 | Fecha | Requisito | Qué cambió | Por qué |
 |---|---|---|---|
 | 2026-12-01 | Documento completo | Versión inicial del documento, versión 1.0 | Primera entrega del curso y base para las pruebas automatizadas del servicio de cuentas y los contratos de la puerta pública |
+| 2026-12-02 | Varios (RF-001, RF-004, RF-012, RF-013 a RF-018, RNF-SEG-04, RNF-USA-02, CU-01, CU-09 a CU-11) | Se agregaron los requisitos del flujo de solicitud, invitación, verificación y canje de código de promoción, con sus fichas, casos de uso y trazabilidad. Se ajustaron el registro por invitación, la aprobación del pago y el aviso por impago. Versión 1.1 | El operador definió el flujo de lanzamiento de la beta con código promocional sin tarjeta: el producto arranca con el formulario de solicitud y el primer mes se cubre con código, no con cobro automático |
 
 ## Antes de entregar
 
-- [x] Los doce requisitos funcionales tienen un criterio de aceptación observable desde fuera.
+- [x] Los dieciocho requisitos funcionales tienen un criterio de aceptación observable desde fuera.
 - [x] Cada requisito declara su origen y los supuestos están marcados como tales.
 - [x] Ningún requisito funcional nombra tecnología ni impone una solución.
 - [x] Cada atributo de calidad tiene una métrica verificable y un umbral numérico.
 - [x] Todos los requisitos funcionales y los no funcionales principales aparecen en la tabla de trazabilidad.
 - [x] Cada caso de uso corresponde a un requisito y tiene flujo alterno de error.
-- [x] El registro de cambios empieza en la fecha de hoy, 1 de diciembre de 2026.
+- [x] El registro de cambios empieza en la fecha de la versión inicial, 1 de diciembre de 2026.
 - [x] El alcance y lo que queda fuera están separados y sin ambigüedad.
 - [ ] Revisión por la dupla.
 
