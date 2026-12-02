@@ -17,7 +17,13 @@ export type ErrorCode =
   | 'TICKET_EXPIRED'
   | 'TICKET_ALREADY_USED'
   | 'INTERNAL_UNAUTHORIZED'
-  | 'UPSTREAM_ERROR';
+  | 'UPSTREAM_ERROR'
+  // ── Beta onboarding y canje de códigos promocionales ──
+  | 'CONFLICT'
+  | 'INVITATION_INVALID'
+  | 'VERIFICATION_INVALID'
+  | 'EMAIL_NOT_VERIFIED'
+  | 'PROMO_CODE_INVALID';
 
 export interface ErrorDetail {
   field: string;
@@ -89,3 +95,18 @@ export const validationError = (details?: ErrorDetail[]) =>
 
 export const upstreamError = (message = 'El servicio upstream no respondió') =>
   new AppError('UPSTREAM_ERROR', 502, message);
+
+export const conflict = (message = 'Conflicto con el estado actual del recurso') =>
+  new AppError('CONFLICT', 409, message);
+
+export const invitationInvalid = (message = 'Invitación inválida o expirada') =>
+  new AppError('INVITATION_INVALID', 400, message);
+
+export const verificationInvalid = (message = 'Código de verificación inválido o expirado') =>
+  new AppError('VERIFICATION_INVALID', 400, message);
+
+export const emailNotVerified = (message = 'Debes verificar tu correo electrónico antes de continuar') =>
+  new AppError('EMAIL_NOT_VERIFIED', 403, message);
+
+export const promoCodeInvalid = () =>
+  new AppError('PROMO_CODE_INVALID', 400, 'Código promocional inválido');

@@ -74,4 +74,25 @@ describe('config/env', () => {
       'TOKEN_ENCRYPTION_KEY es obligatorio',
     );
   });
+
+  it('en producción sin PUBLIC_PORTAL_URL el proceso no arranca', () => {
+    const childEnv: NodeJS.ProcessEnv = { ...process.env, NODE_ENV: 'production' };
+    delete childEnv.PUBLIC_PORTAL_URL;
+
+    let result: { status: number | null; stderr: string };
+    try {
+      execFileSync(
+        process.execPath,
+        ['--import', 'tsx', '--eval', `import(${JSON.stringify(envModuleUrl)})`],
+        { cwd: sandboxDir, env: childEnv, stdio: 'pipe', encoding: 'utf8' },
+      );
+      result = { status: 0, stderr: '' };
+    } catch (error) {
+      const failure = error as { status?: number | null; stderr?: string };
+      result = { status: failure.status ?? null, stderr: failure.stderr ?? '' };
+    }
+
+    expect(result.status, 'producción sin PUBLIC_PORTAL_URL debe salir con código 1').toBe(1);
+    expect(result.stderr).toContain('PUBLIC_PORTAL_URL es obligatorio en producción');
+  });
 });

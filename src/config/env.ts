@@ -69,6 +69,15 @@ const rawSchema = z.object({
   // Timeout de las llamadas HTTP al manager (el manager tiene el suyo para
   // deploy.sh).
   PROVISION_TIMEOUT_MS: z.coerce.number().int().positive().default(180_000),
+  // ── Correo (beta-onboarding) ────────────────────────────────────────────
+  // `file` escribe cada correo como .json en var/emails/; `none` no hace nada.
+  EMAIL_TRANSPORT: z.enum(['file', 'none']).default('file'),
+  EMAIL_FROM: z.string().min(1).default('Alice Beta <no-reply@alice.local>'),
+  // URL pública del portal web para enlaces en correos (invitaciones, etc.).
+  // Obligatoria en producción; en desarrollo/test cae en http://localhost:5173.
+  PUBLIC_PORTAL_URL: z
+    .url({ error: 'PUBLIC_PORTAL_URL debe ser una URL válida' })
+    .optional(),
 });
 
 const parsed = rawSchema
@@ -76,6 +85,14 @@ const parsed = rawSchema
     message: 'ACCESS_TOKEN_SECRET y REFRESH_TOKEN_SECRET deben ser distintos',
     path: ['REFRESH_TOKEN_SECRET'],
   })
+  .refine((v) => v.NODE_ENV !== 'production' || v.PUBLIC_PORTAL_URL !== undefined, {
+    message: 'PUBLIC_PORTAL_URL es obligatorio en producción',
+    path: ['PUBLIC_PORTAL_URL'],
+  })
+  .transform((v) => ({
+    ...v,
+    PUBLIC_PORTAL_URL: v.PUBLIC_PORTAL_URL ?? 'http://localhost:5173',
+  }))
   .safeParse(process.env);
 
 if (!parsed.success) {

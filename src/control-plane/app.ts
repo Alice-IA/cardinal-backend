@@ -16,11 +16,14 @@ import Fastify, {
 } from 'fastify';
 import swagger from '@fastify/swagger';
 import swaggerUi from '@fastify/swagger-ui';
+import { ZodError } from 'zod';
+import type { EmailSender } from '../modules/email';
 import { registerInternalRoutes } from '../modules/internal/internal.routes';
 import type { ProvisionDeps } from '../modules/provision/provision.service';
 import type { TicketDeps } from '../modules/tickets/ticket.service';
-import { AppError } from '../utils/errors';
+import { AppError, type ErrorDetail } from '../utils/errors';
 import { authUserPlugin } from './plugins/auth-user';
+import { registerAdminRoutes } from './routes/admin';
 import { registerApiRoutes } from './routes/api';
 
 /**
@@ -97,6 +100,8 @@ export interface ControlPlaneOptions {
   provisionDeps?: ProvisionDeps;
   /** Logger ya construido (p. ej. pino); desactivado por defecto. */
   logger?: FastifyServerOptions['loggerInstance'];
+  /** Transporte de correo inyectable para rutas de operador (tests). */
+  emailSender?: EmailSender;
 }
 
 export function buildControlPlaneApp(options: ControlPlaneOptions): FastifyInstance {
@@ -126,6 +131,21 @@ export function buildControlPlaneApp(options: ControlPlaneOptions): FastifyInsta
           code: error.code,
           message: error.message,
           ...(error.details ? { details: error.details } : {}),
+        },
+      });
+      return;
+    }
+
+    if (error instanceof ZodError) {
+      const details: ErrorDetail[] = error.issues.map((issue) => ({
+        field: issue.path.length > 0 ? issue.path.join('.') : '(body)',
+        issue: issue.message,
+      }));
+      reply.code(400).send({
+        error: {
+          code: 'VALIDATION_ERROR',
+          message: 'Datos inválidos',
+          details,
         },
       });
       return;
@@ -207,6 +227,9 @@ export function buildControlPlaneApp(options: ControlPlaneOptions): FastifyInsta
     registerApiRoutes(apiApp, {
       ticketDeps: options.ticketDeps,
       provisionDeps: options.provisionDeps,
+    });
+    registerAdminRoutes(apiApp, {
+      emailSender: options.emailSender,
     });
   });
 

@@ -33,3 +33,5 @@ process.env.REDIS_URL ??= 'redis://localhost:6379';
 process.env.WS_TICKET_SECRET ??= 'test_ws_ticket_secret_at_least_32_characters_long';
 // Base64 canónico de 32 bytes (Buffer.alloc(32, 7)); no es un secreto real.
 process.env.TOKEN_ENCRYPTION_KEY ??= 'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=';
+// Los tests que no verifican correo no ensucian var/emails/.
+process.env.EMAIL_TRANSPORT ??= 'none';
