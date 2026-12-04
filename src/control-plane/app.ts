@@ -16,7 +16,9 @@ import Fastify, {
 } from 'fastify';
 import swagger from '@fastify/swagger';
 import swaggerUi from '@fastify/swagger-ui';
+import cors from '@fastify/cors';
 import { ZodError } from 'zod';
+import { env } from '../config/env';
 import type { EmailSender } from '../modules/email';
 import { registerInternalRoutes } from '../modules/internal/internal.routes';
 import type { ProvisionDeps } from '../modules/provision/provision.service';
@@ -225,6 +227,14 @@ export function buildControlPlaneApp(options: ControlPlaneOptions): FastifyInsta
 
   // Rutas públicas /api/* registradas a través de plugin para que swagger las capture
   app.register(async (apiApp) => {
+    // El portal vive en otro origen (5173 en desarrollo, portal.argus-ai.dev en
+    // producción), así que sin CORS el navegador bloquea todas las llamadas a
+    // /api/*. Va con credenciales porque el refresh viaja en cookie httpOnly.
+    await apiApp.register(cors, {
+      origin: env.CORS_ORIGINS,
+      credentials: true,
+    });
+
     registerApiRoutes(apiApp, {
       ticketDeps: options.ticketDeps,
       provisionDeps: options.provisionDeps,
