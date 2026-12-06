@@ -71,8 +71,11 @@ const rawSchema = z.object({
   PROVISION_TIMEOUT_MS: z.coerce.number().int().positive().default(180_000),
   // ── Correo (beta-onboarding) ────────────────────────────────────────────
   // `file` escribe cada correo como .json en var/emails/; `none` no hace nada.
-  EMAIL_TRANSPORT: z.enum(['file', 'none']).default('file'),
+  EMAIL_TRANSPORT: z.enum(['file', 'none', 'resend']).default('file'),
   EMAIL_FROM: z.string().min(1).default('Alice Beta <no-reply@alice.local>'),
+  // API key de Resend. Solo se exige cuando EMAIL_TRANSPORT=resend; el factory
+  // de src/modules/email falla al arrancar si falta.
+  RESEND_API_KEY: z.string().min(1).optional(),
   // URL pública del portal web para enlaces en correos (invitaciones, etc.).
   // Obligatoria en producción; en desarrollo/test cae en http://localhost:5173.
   PUBLIC_PORTAL_URL: z
