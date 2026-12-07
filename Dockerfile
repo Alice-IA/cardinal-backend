@@ -6,9 +6,20 @@ FROM node:22-alpine AS build
 WORKDIR /app
 # Prisma necesita openssl también en build (para detectar libssl y bajar el
 # engine correcto).
-RUN apk add --no-cache openssl
+RUN apk add --no-cache \
+    openssl \
+    python3 \
+    make \
+    g++ \
+    linux-headers
+
+# Módulos nativos (argon2) se compilan desde fuente cuando no hay binario
+# prebuilt para la plataforma; sin estas herramientas npm ci falla.
+ENV PYTHON=/usr/bin/python3
+ENV npm_config_python=/usr/bin/python3
+
 COPY package*.json ./
-RUN npm ci
+RUN python3 --version && npm ci
 COPY prisma ./prisma
 RUN npx prisma generate
 COPY tsconfig*.json ./
@@ -21,6 +32,15 @@ RUN npm run build
 # necesita. Aquí NO se copia prisma/ ni se genera nada.
 FROM node:22-alpine AS prod-deps
 WORKDIR /app
+# Mismas herramientas que en build: prod-deps también compila módulos nativos.
+RUN apk add --no-cache \
+    python3 \
+    make \
+    g++ \
+    linux-headers
+
+ENV PYTHON=/usr/bin/python3
+
 COPY package*.json ./
 RUN npm ci --omit=dev
 
