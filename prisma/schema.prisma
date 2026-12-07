@@ -69,6 +69,11 @@ model Container {
   // Capability token cifrado (AES-256-GCM), NULL en contenedores previos.
   tokenCiphertext String? @map("token_ciphertext") @db.Text
   tokenRotatedAt  DateTime? @map("token_rotated_at") @db.Timestamptz(6)
+  // Secretos compartidos cifrados (AES-256-GCM) para firmar JWTs HS256 por
+  // servicio. Los escribe el aprovisionamiento; mientras sean NULL el endpoint
+  // correspondiente devuelve 404 SANDBOX_NOT_FOUND a propósito.
+  wsSecretCiphertext     String? @map("ws_secret_ciphertext") @db.Text
+  attachSecretCiphertext String? @map("attach_secret_ciphertext") @db.Text
   // Aprovisionamiento (fase provision): el backend es la fuente de verdad.
   jobId                 String?  @unique @map("job_id") @db.Text
   provider              String   @default("docker") @db.Text

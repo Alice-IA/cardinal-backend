@@ -4,7 +4,7 @@ import { env } from '../../config/env';
 import { requireInternalToken } from '../../middlewares/internal-auth.middleware';
 import { resolvePrimaryRoute, resolveRoute } from '../agents/ownership.service';
 import { onManagerCallback, retryProvision, type ProvisionDeps } from '../provision/provision.service';
-import { readCapabilityToken } from '../sandbox/credentials.service';
+import { mintSandboxToken, type SandboxTokenKind } from '../sandbox/jwt.service';
 import { consumeTicket, type TicketDeps } from '../tickets/ticket.service';
 import { TokenDecryptionError } from '../../utils/crypto';
 import { AppError, validationError, type ErrorDetail } from '../../utils/errors';
@@ -95,31 +95,43 @@ export function registerInternalRoutes(
     },
   );
 
+  async function issueSandboxJwt(
+    request: { body: unknown; log: { error: (obj: unknown, msg: string) => void } },
+    kind: SandboxTokenKind,
+  ): Promise<{ token: string }> {
+    const parsed = credentialsBody.safeParse(request.body);
+    if (!parsed.success) throw validationError(zodDetails(parsed.error));
+
+    try {
+      const token = await mintSandboxToken(
+        parsed.data.sandboxId,
+        kind,
+        Buffer.from(env.TOKEN_ENCRYPTION_KEY, 'base64'),
+      );
+
+      // Única propiedad de la respuesta: el gateway la trata como bearer opaco.
+      // Ni el token ni el secreto se loguean (ni completos ni truncados).
+      return { token };
+    } catch (error) {
+      if (error instanceof TokenDecryptionError) {
+        // El error no contiene ciphertext, clave, secreto ni firma; el mensaje es estático.
+        request.log.error({ err: error }, `fallo al descifrar el secreto de sandbox (${kind})`);
+        throw new AppError('INTERNAL_ERROR', 500, 'Error interno del servidor');
+      }
+      throw error;
+    }
+  }
+
   app.post(
     '/internal/credentials',
     { schema: { hide: true }, preHandler: requireInternalToken },
-    async (request) => {
-      const parsed = credentialsBody.safeParse(request.body);
-      if (!parsed.success) throw validationError(zodDetails(parsed.error));
+    (request) => issueSandboxJwt(request, 'ws'),
+  );
 
-      try {
-        const token = await readCapabilityToken(
-          parsed.data.sandboxId,
-          Buffer.from(env.TOKEN_ENCRYPTION_KEY, 'base64'),
-        );
-
-        // Única propiedad de la respuesta: el gateway la trata como string
-        // opaco. El token no se loguea (ni completo ni truncado).
-        return { token };
-      } catch (error) {
-        if (error instanceof TokenDecryptionError) {
-          // El error no contiene ciphertext ni clave; el mensaje es estático.
-          request.log.error({ err: error }, 'fallo al descifrar el capability token');
-          throw new AppError('INTERNAL_ERROR', 500, 'Error interno del servidor');
-        }
-        throw error;
-      }
-    },
+  app.post(
+    '/internal/attach-credentials',
+    { schema: { hide: true }, preHandler: requireInternalToken },
+    (request) => issueSandboxJwt(request, 'attach'),
   );
 
   app.post('/internal/route', { schema: { hide: true }, preHandler: requireInternalToken }, async (request) => {

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Writable } from 'node:stream';
 import type { FastifyInstance, InjectOptions, LightMyRequestResponse } from 'fastify';
+import { jwtVerify } from 'jose';
 import pino from 'pino';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { buildControlPlaneApp } from '../src/control-plane/app';
@@ -41,9 +42,11 @@ const WRONG_TOKEN = `${INTERNAL_TOKEN.slice(0, -1)}${INTERNAL_TOKEN.endsWith('a'
 const CONSUME_URL = '/internal/tickets/consume';
 const ROUTE_URL = '/internal/route';
 const CREDENTIALS_URL = '/internal/credentials';
+const ATTACH_CREDENTIALS_URL = '/internal/attach-credentials';
 
 const ENCRYPTION_KEY = Buffer.from(env.TOKEN_ENCRYPTION_KEY, 'base64');
-const CAPABILITY_TOKEN = 'capability-token-de-alice-para-el-gateway';
+const WS_SHARED_SECRET = 'ws-shared-secret-de-alice-para-el-appserver-32!!';
+const ATTACH_SHARED_SECRET = 'attach-shared-secret-de-alice-para-adjuntos-32!!';
 
 let fixture: TenantFixture;
 let store: FakeRedis;
@@ -436,10 +439,10 @@ describe('internal API: TicketStore Redis (adaptador sobre fake)', () => {
 });
 
 describe('internal API: POST /internal/credentials', () => {
-  async function seedCiphertext(ciphertext: string): Promise<void> {
+  async function seedWsSecretCiphertext(ciphertext: string): Promise<void> {
     await prisma.container.update({
       where: { id: fixture.alice.containerId },
-      data: { tokenCiphertext: ciphertext },
+      data: { wsSecretCiphertext: ciphertext },
     });
   }
 
@@ -488,26 +491,49 @@ describe('internal API: POST /internal/credentials', () => {
     expect(response.json()).toMatchObject({ error: { code: 'SANDBOX_NOT_FOUND' } });
   });
 
-  it('un contenedor con token_ciphertext NULL responde 404 SANDBOX_NOT_FOUND', async () => {
-    // El fixture no siembra token: es el caso de un contenedor provisionado
-    // antes de esta migración.
+  it('un contenedor con ws_secret_ciphertext NULL responde 404 SANDBOX_NOT_FOUND', async () => {
+    // El fixture no siembra secreto WS: es el caso de un contenedor aún sin
+    // secreto compartido registrado.
     const response = await post(CREDENTIALS_URL, {
       sandboxId: fixture.alice.containerId,
     });
 
-    expect(response.statusCode, 'sin ciphertext no hay token que entregar').toBe(404);
+    expect(response.statusCode, 'sin ws_secret_ciphertext no se emite JWT').toBe(404);
     expect(response.json()).toMatchObject({ error: { code: 'SANDBOX_NOT_FOUND' } });
   });
 
-  it('un contenedor con ciphertext válido devuelve el token descifrado exacto', async () => {
-    await seedCiphertext(encryptToken(CAPABILITY_TOKEN, ENCRYPTION_KEY));
+  it('un contenedor con ws_secret_ciphertext válido devuelve un JWT HS256 verificable con aud=appserver', async () => {
+    await seedWsSecretCiphertext(encryptToken(WS_SHARED_SECRET, ENCRYPTION_KEY));
 
+    const before = Math.floor(Date.now() / 1000);
     const response = await post(CREDENTIALS_URL, {
       sandboxId: fixture.alice.containerId,
     });
+    const after = Math.floor(Date.now() / 1000);
 
-    expect(response.statusCode, 'el token debe descifrarse').toBe(200);
-    expect(response.json()).toStrictEqual({ token: CAPABILITY_TOKEN });
+    expect(response.statusCode, 'el JWT debe firmarse correctamente').toBe(200);
+    const body = response.json() as { token: string };
+    expect(typeof body.token).toBe('string');
+
+    const { payload, protectedHeader } = await jwtVerify(
+      body.token,
+      new TextEncoder().encode(WS_SHARED_SECRET),
+      {
+        algorithms: ['HS256'],
+        issuer: env.SANDBOX_JWT_ISSUER,
+        audience: 'appserver',
+        subject: fixture.alice.containerId,
+      },
+    );
+
+    expect(protectedHeader.alg).toBe('HS256');
+    expect(payload.iss).toBe(env.SANDBOX_JWT_ISSUER);
+    expect(payload.aud).toBe('appserver');
+    expect(payload.sub).toBe(fixture.alice.containerId);
+    expect(typeof payload.jti).toBe('string');
+    expect(payload.iat).toBeGreaterThanOrEqual(before);
+    expect(payload.iat).toBeLessThanOrEqual(after);
+    expect(payload.exp).toBe(payload.iat! + env.SANDBOX_JWT_TTL_SECONDS);
   });
 
   it('sandboxId vacío responde 400 VALIDATION_ERROR', async () => {
@@ -525,11 +551,11 @@ describe('internal API: POST /internal/credentials', () => {
   });
 
   it('ciphertext corrupto responde 500 INTERNAL_ERROR sin filtrar datos', async () => {
-    const valid = encryptToken(CAPABILITY_TOKEN, ENCRYPTION_KEY);
+    const valid = encryptToken(WS_SHARED_SECRET, ENCRYPTION_KEY);
     const payload = Buffer.from(valid, 'base64url');
     payload[payload.length - 1] = (payload[payload.length - 1] ?? 0) ^ 0xff;
     const corrupt = payload.toString('base64url');
-    await seedCiphertext(corrupt);
+    await seedWsSecretCiphertext(corrupt);
 
     const logs: string[] = [];
     await rebuildWithCapturedLogs(logs);
@@ -553,7 +579,7 @@ describe('internal API: POST /internal/credentials', () => {
   });
 
   it('la respuesta 200 tiene exactamente la propiedad token', async () => {
-    await seedCiphertext(encryptToken(CAPABILITY_TOKEN, ENCRYPTION_KEY));
+    await seedWsSecretCiphertext(encryptToken(WS_SHARED_SECRET, ENCRYPTION_KEY));
 
     const response = await post(CREDENTIALS_URL, {
       sandboxId: fixture.alice.containerId,
@@ -562,13 +588,13 @@ describe('internal API: POST /internal/credentials', () => {
     expect(response.statusCode).toBe(200);
     const body = response.json() as Record<string, unknown>;
     expect(Object.keys(body)).toStrictEqual(['token']);
-    expect(body).toStrictEqual({ token: CAPABILITY_TOKEN });
+    expect(typeof body.token).toBe('string');
   });
 
-  it('el capability token no aparece en los logs capturados', async () => {
-    const token = 'capability-token-que-nunca-debe-loguearse';
-    const ciphertext = encryptToken(token, ENCRYPTION_KEY);
-    await seedCiphertext(ciphertext);
+  it('el secreto, el ciphertext, el token y su firma no aparecen en los logs capturados', async () => {
+    const secret = 'ws-secreto-que-nunca-debe-loguearse-en-ningun-lado';
+    const ciphertext = encryptToken(secret, ENCRYPTION_KEY);
+    await seedWsSecretCiphertext(ciphertext);
 
     const logs: string[] = [];
     await rebuildWithCapturedLogs(logs);
@@ -578,11 +604,177 @@ describe('internal API: POST /internal/credentials', () => {
     });
 
     expect(response.statusCode, 'la petición válida debe funcionar').toBe(200);
-    expect(response.json()).toStrictEqual({ token });
+    const { token } = response.json() as { token: string };
+    const signature = token.split('.')[2]!;
+    expect(signature.length).toBeGreaterThan(10);
 
     const joined = logs.join('\n');
-    expect(joined, 'el token nunca se loguea, ni completo ni truncado').not.toContain(token);
+    expect(joined, 'el secreto nunca se loguea').not.toContain(secret);
     expect(joined, 'el ciphertext tampoco se loguea').not.toContain(ciphertext);
+    expect(joined, 'el token completo nunca se loguea').not.toContain(token);
+    expect(joined, 'la firma del JWT nunca se loguea').not.toContain(signature);
+  });
+});
+
+describe('internal API: POST /internal/attach-credentials', () => {
+  async function seedAttachSecretCiphertext(ciphertext: string): Promise<void> {
+    await prisma.container.update({
+      where: { id: fixture.alice.containerId },
+      data: { attachSecretCiphertext: ciphertext },
+    });
+  }
+
+  /** Reconstruye la app con un logger capturable (access log + errores). */
+  async function rebuildWithCapturedLogs(logs: string[]): Promise<void> {
+    await app.close();
+    const stream = new Writable({
+      write(chunk, _encoding, callback) {
+        logs.push(String(chunk));
+        callback();
+      },
+    });
+    app = buildControlPlaneApp({
+      ticketDeps,
+      logger: pino({ level: 'debug' }, stream),
+    });
+    await app.ready();
+  }
+
+  it('sin X-Internal-Token responde 401 INTERNAL_UNAUTHORIZED', async () => {
+    const response = await post(
+      ATTACH_CREDENTIALS_URL,
+      { sandboxId: fixture.alice.containerId },
+      null,
+    );
+
+    expect(response.statusCode, 'attach-credentials exige el token interno').toBe(401);
+    expect(response.json()).toMatchObject({ error: { code: 'INTERNAL_UNAUTHORIZED' } });
+  });
+
+  it('con token interno incorrecto responde 401 INTERNAL_UNAUTHORIZED', async () => {
+    const response = await post(
+      ATTACH_CREDENTIALS_URL,
+      { sandboxId: fixture.alice.containerId },
+      WRONG_TOKEN,
+    );
+
+    expect(response.statusCode, 'un token interno incorrecto debe rechazarse').toBe(401);
+    expect(response.json()).toMatchObject({ error: { code: 'INTERNAL_UNAUTHORIZED' } });
+  });
+
+  it('un sandboxId inexistente responde 404 SANDBOX_NOT_FOUND', async () => {
+    const response = await post(ATTACH_CREDENTIALS_URL, { sandboxId: 'container-no-existe' });
+
+    expect(response.statusCode, 'un sandbox inexistente no es un error interno').toBe(404);
+    expect(response.json()).toMatchObject({ error: { code: 'SANDBOX_NOT_FOUND' } });
+  });
+
+  it('un contenedor con attach_secret_ciphertext NULL responde 404 SANDBOX_NOT_FOUND', async () => {
+    const response = await post(ATTACH_CREDENTIALS_URL, {
+      sandboxId: fixture.alice.containerId,
+    });
+
+    expect(response.statusCode, 'sin attach_secret_ciphertext no se emite JWT').toBe(404);
+    expect(response.json()).toMatchObject({ error: { code: 'SANDBOX_NOT_FOUND' } });
+  });
+
+  it('un contenedor con attach_secret_ciphertext válido devuelve un JWT HS256 verificable con aud=attach', async () => {
+    await seedAttachSecretCiphertext(encryptToken(ATTACH_SHARED_SECRET, ENCRYPTION_KEY));
+
+    const before = Math.floor(Date.now() / 1000);
+    const response = await post(ATTACH_CREDENTIALS_URL, {
+      sandboxId: fixture.alice.containerId,
+    });
+    const after = Math.floor(Date.now() / 1000);
+
+    expect(response.statusCode, 'el JWT de attach debe firmarse correctamente').toBe(200);
+    const body = response.json() as { token: string };
+    expect(typeof body.token).toBe('string');
+
+    const { payload, protectedHeader } = await jwtVerify(
+      body.token,
+      new TextEncoder().encode(ATTACH_SHARED_SECRET),
+      {
+        algorithms: ['HS256'],
+        issuer: env.SANDBOX_JWT_ISSUER,
+        audience: 'attach',
+        subject: fixture.alice.containerId,
+      },
+    );
+
+    expect(protectedHeader.alg).toBe('HS256');
+    expect(payload.iss).toBe(env.SANDBOX_JWT_ISSUER);
+    expect(payload.aud).toBe('attach');
+    expect(payload.sub).toBe(fixture.alice.containerId);
+    expect(typeof payload.jti).toBe('string');
+    expect(payload.iat).toBeGreaterThanOrEqual(before);
+    expect(payload.iat).toBeLessThanOrEqual(after);
+    expect(payload.exp).toBe(payload.iat! + env.ATTACH_JWT_TTL_SECONDS);
+  });
+
+  it('ciphertext corrupto responde 500 INTERNAL_ERROR sin filtrar datos', async () => {
+    const valid = encryptToken(ATTACH_SHARED_SECRET, ENCRYPTION_KEY);
+    const payload = Buffer.from(valid, 'base64url');
+    payload[payload.length - 1] = (payload[payload.length - 1] ?? 0) ^ 0xff;
+    const corrupt = payload.toString('base64url');
+    await seedAttachSecretCiphertext(corrupt);
+
+    const logs: string[] = [];
+    await rebuildWithCapturedLogs(logs);
+
+    const response = await post(ATTACH_CREDENTIALS_URL, {
+      sandboxId: fixture.alice.containerId,
+    });
+
+    expect(response.statusCode, 'un fallo de descifrado es un 500').toBe(500);
+    expect(response.json()).toMatchObject({ error: { code: 'INTERNAL_ERROR' } });
+
+    const body = response.body;
+    expect(body, 'la respuesta no debe filtrar el ciphertext').not.toContain(corrupt);
+    expect(body, 'la respuesta no debe filtrar la clave').not.toContain(
+      env.TOKEN_ENCRYPTION_KEY,
+    );
+
+    const joined = logs.join('\n');
+    expect(joined, 'el log no debe filtrar el ciphertext').not.toContain(corrupt);
+    expect(joined, 'el log no debe filtrar la clave').not.toContain(env.TOKEN_ENCRYPTION_KEY);
+  });
+
+  it('la respuesta 200 tiene exactamente la propiedad token', async () => {
+    await seedAttachSecretCiphertext(encryptToken(ATTACH_SHARED_SECRET, ENCRYPTION_KEY));
+
+    const response = await post(ATTACH_CREDENTIALS_URL, {
+      sandboxId: fixture.alice.containerId,
+    });
+
+    expect(response.statusCode).toBe(200);
+    const body = response.json() as Record<string, unknown>;
+    expect(Object.keys(body)).toStrictEqual(['token']);
+    expect(typeof body.token).toBe('string');
+  });
+
+  it('el secreto, el ciphertext, el token y su firma no aparecen en los logs capturados', async () => {
+    const secret = 'attach-secreto-que-nunca-debe-loguearse-en-ningun-lado';
+    const ciphertext = encryptToken(secret, ENCRYPTION_KEY);
+    await seedAttachSecretCiphertext(ciphertext);
+
+    const logs: string[] = [];
+    await rebuildWithCapturedLogs(logs);
+
+    const response = await post(ATTACH_CREDENTIALS_URL, {
+      sandboxId: fixture.alice.containerId,
+    });
+
+    expect(response.statusCode, 'la petición válida debe funcionar').toBe(200);
+    const { token } = response.json() as { token: string };
+    const signature = token.split('.')[2]!;
+    expect(signature.length).toBeGreaterThan(10);
+
+    const joined = logs.join('\n');
+    expect(joined, 'el secreto nunca se loguea').not.toContain(secret);
+    expect(joined, 'el ciphertext tampoco se loguea').not.toContain(ciphertext);
+    expect(joined, 'el token completo nunca se loguea').not.toContain(token);
+    expect(joined, 'la firma del JWT nunca se loguea').not.toContain(signature);
   });
 });
 

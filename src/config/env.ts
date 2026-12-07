@@ -51,6 +51,13 @@ const rawSchema = z.object({
       },
       { message: 'TOKEN_ENCRYPTION_KEY debe ser base64 de exactamente 32 bytes' },
     ),
+  // ── JWT efímeros de sandbox (HS256 por servicio) ────────────────────────
+  // Emisor y tiempos de vida de los tokens que el control plane firma para
+  // autenticar peticiones al App Server (`appserver`) y al servicio de
+  // adjuntos (`attach`).
+  SANDBOX_JWT_ISSUER: z.string().min(1).default('alice-control'),
+  SANDBOX_JWT_TTL_SECONDS: z.coerce.number().int().positive().default(300),
+  ATTACH_JWT_TTL_SECONDS: z.coerce.number().int().positive().default(300),
   // ── Aprovisionamiento (fase provision) ──────────────────────────────────
   // URL del Sandbox Manager (servicio aparte; habla Docker y no toca Prisma).
   // No es un secreto: el token interno viaja en el header.
