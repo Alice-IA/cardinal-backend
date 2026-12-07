@@ -12,8 +12,13 @@ import { logger } from '../../utils/logger';
  */
 
 export interface ResolvedRoute {
-  host: string;
+  /** Contrato que exige el gateway (SandboxConfig). */
+  sandboxId: string;
+  endpoint: string;
   port: number;
+  transport: string;
+  /** Campos heredados, conservados para quien ya los lea. */
+  host: string;
   nodeId: string;
 }
 
@@ -34,6 +39,8 @@ export interface PrimaryAgent {
 }
 
 interface RouteRow {
+  container_id: string | null;
+  transport: string | null;
   host: string | null;
   port: number | null;
   node_id: string | null;
@@ -52,7 +59,9 @@ const ROUTE_SELECT = Prisma.sql`
     n.port            AS port,
     n.id              AS node_id,
     n.status          AS node_status,
-    c.status          AS container_status
+    c.status          AS container_status,
+    c.id              AS container_id,
+    c.transport       AS transport
   FROM agents a
   INNER JOIN containers c ON c.id = a.container_id
   LEFT JOIN nodes n ON n.id = c.node_id
@@ -82,8 +91,11 @@ function toResolution(row: RouteRow | undefined): RouteResolution | null {
   }
 
   return {
-    host: row.host,
+    sandboxId: row.container_id ?? '',
+    endpoint: row.host,
     port: row.port,
+    transport: row.transport ?? 'ws',
+    host: row.host,
     nodeId: row.node_id,
   };
 }
