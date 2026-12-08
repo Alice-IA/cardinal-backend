@@ -110,9 +110,9 @@ function makeDeps(overrides: Partial<ProvisionDeps> = {}): ProvisionDeps {
     systemPrompt: SYSTEM_PROMPT,
     litellm: makeFakeLiteLlm(),
     vpsDefaults: {
-      modelBaseUrl: 'http://litellm.internal:4000',
-      productId: 'V91',
-      region: 'US-central',
+      modelBaseUrl: 'http://litellm.internal:4000/v1',
+      productId: 'V153',
+      region: 'EU',
     },
     ...overrides,
   };
@@ -373,9 +373,9 @@ describe('POST /api/sandbox y aprovisionamiento VPS (Contabo)', () => {
       manager,
       litellm,
       vpsDefaults: {
-        modelBaseUrl: 'https://models.alice.internal',
-        productId: 'V91',
-        region: 'US-central',
+        modelBaseUrl: 'https://models.alice.internal/v1',
+        productId: 'V153',
+        region: 'EU',
         imageId: 'img-alice-ubuntu-24',
       },
     });
@@ -393,9 +393,9 @@ describe('POST /api/sandbox y aprovisionamiento VPS (Contabo)', () => {
     expect(call.attachSecret).toMatch(/^[0-9a-f]{64}$/);
     expect(call.wsSecret).not.toBe(call.attachSecret);
     expect(call.modelKey).toBe(FAKE_MODEL_KEY);
-    expect(call.modelBaseUrl).toBe('https://models.alice.internal');
-    expect(call.productId).toBe('V91');
-    expect(call.region).toBe('US-central');
+    expect(call.modelBaseUrl).toBe('https://models.alice.internal/v1');
+    expect(call.productId).toBe('V153');
+    expect(call.region).toBe('EU');
     expect(call.imageId).toBe('img-alice-ubuntu-24');
 
     const row = await prisma.container.findUnique({
@@ -609,7 +609,7 @@ describe('cliente de LiteLLM (litellm.service.ts, sin red)', () => {
     };
 
     const client = createLiteLlmClient({
-      baseUrl: 'http://litellm.test:4000/',
+      baseUrl: 'http://litellm.test:4000/v1/',
       masterKey: MASTER_KEY,
       defaultBudgetUsd: 5,
       budgetDuration: '1m',
@@ -623,7 +623,7 @@ describe('cliente de LiteLLM (litellm.service.ts, sin red)', () => {
 
     expect(result).toEqual({ key: 'sk-virtual-123', keyId: 'kid-999' });
     expect(calls).toHaveLength(1);
-    expect(calls[0]!.url).toBe('http://litellm.test:4000/key/generate');
+    expect(calls[0]!.url).toBe('http://litellm.test:4000/v1/key/generate');
     expect(calls[0]!.init?.method).toBe('POST');
     expect((calls[0]!.init?.headers as Record<string, string>).Authorization).toBe(
       `Bearer ${MASTER_KEY}`,
@@ -644,20 +644,20 @@ describe('cliente de LiteLLM (litellm.service.ts, sin red)', () => {
     };
 
     const client = createLiteLlmClient({
-      baseUrl: 'http://litellm.test:4000',
+      baseUrl: 'http://litellm.test:4000/v1',
       masterKey: MASTER_KEY,
       fetchImpl: fetchMock,
     });
 
     await client.deleteSandboxKey('kid-999');
 
-    expect(calls[0]!.url).toBe('http://litellm.test:4000/key/delete');
+    expect(calls[0]!.url).toBe('http://litellm.test:4000/v1/key/delete');
     expect(JSON.parse(String(calls[0]!.init?.body))).toEqual({ keys: ['kid-999'] });
   });
 
   it('getKeySpend consulta GET /key/info y devuelve gasto y tokens', async () => {
     const fetchMock: typeof fetch = async (input) => {
-      expect(String(input)).toBe('http://litellm.test:4000/key/info?key=kid-999');
+      expect(String(input)).toBe('http://litellm.test:4000/v1/key/info?key=kid-999');
       return new Response(
         JSON.stringify({
           key: 'kid-999',
@@ -668,7 +668,7 @@ describe('cliente de LiteLLM (litellm.service.ts, sin red)', () => {
     };
 
     const client = createLiteLlmClient({
-      baseUrl: 'http://litellm.test:4000',
+      baseUrl: 'http://litellm.test:4000/v1',
       masterKey: MASTER_KEY,
       fetchImpl: fetchMock,
     });
@@ -692,7 +692,7 @@ describe('cliente de LiteLLM (litellm.service.ts, sin red)', () => {
       );
 
     const client = createLiteLlmClient({
-      baseUrl: 'http://litellm.test:4000',
+      baseUrl: 'http://litellm.test:4000/v1',
       masterKey: MASTER_KEY,
       fetchImpl: fetchMock,
     });

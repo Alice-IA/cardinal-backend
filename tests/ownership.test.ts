@@ -17,8 +17,11 @@ describe('ownership: resolveRoute', () => {
     const route = await resolveRoute(fixture.alice.id, fixture.alice.primaryAgentId);
 
     expect(route, 'alice debe resolver su propio agente').toEqual({
-      host: '127.0.0.1',
+      sandboxId: fixture.alice.containerId,
+      endpoint: '127.0.0.1',
       port: 9,
+      transport: 'ws',
+      host: '127.0.0.1',
       nodeId: fixture.alice.nodeId,
     });
   });
@@ -70,8 +73,11 @@ describe('ownership: resolvePrimaryRoute', () => {
     const route = await resolvePrimaryRoute(fixture.alice.id);
 
     expect(route, 'alice debe resolver su agente primario').toEqual({
-      host: '127.0.0.1',
+      sandboxId: fixture.alice.containerId,
+      endpoint: '127.0.0.1',
       port: 9,
+      transport: 'ws',
+      host: '127.0.0.1',
       nodeId: fixture.alice.nodeId,
     });
   });
@@ -117,8 +123,11 @@ describe('ownership: resolvePrimaryRoute', () => {
     const route = await resolvePrimaryRoute(fixture.alice.id);
 
     expect(route).toEqual({
-      host: '127.0.0.1',
+      sandboxId: fixture.alice.containerId,
+      endpoint: '127.0.0.1',
       port: 9,
+      transport: 'ws',
+      host: '127.0.0.1',
       nodeId: fixture.alice.nodeId,
     });
   });

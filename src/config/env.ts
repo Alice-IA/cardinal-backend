@@ -82,11 +82,11 @@ const rawSchema = z.object({
     .enum(['true', 'false'])
     .default('false')
     .transform((v) => v === 'true'),
-  // URL base de LiteLLM (se usa para crear virtual keys y se pasa al cloud-init
-  // como `modelBaseUrl`).
+  // URL base de LiteLLM compatible con OpenAI (debe terminar en `/v1`; se usa
+  // para `/key/generate` y se pasa al cloud-init como `modelBaseUrl`).
   LITELLM_BASE_URL: z
     .url({ error: 'LITELLM_BASE_URL debe ser una URL válida' })
-    .default('http://litellm:4000'),
+    .default('http://litellm:4000/v1'),
   // Master key de LiteLLM. Obligatoria solo cuando VPS_PROVISION_ENABLED=true.
   // Nunca se loguea ni se expone en errores.
   LITELLM_MASTER_KEY: z.string().min(1).optional(),
@@ -94,8 +94,8 @@ const rawSchema = z.object({
   LITELLM_DEFAULT_BUDGET_USD: z.coerce.number().positive().default(5),
   LITELLM_BUDGET_DURATION: z.string().min(1).default('1m'),
   // Defaults de Contabo enviados al Sandbox Manager.
-  CONTABO_DEFAULT_PRODUCT_ID: z.string().min(1).default('V91'),
-  CONTABO_DEFAULT_REGION: z.string().min(1).default('US-central'),
+  CONTABO_DEFAULT_PRODUCT_ID: z.string().min(1).default('V153'),
+  CONTABO_DEFAULT_REGION: z.string().min(1).default('EU'),
   CONTABO_DEFAULT_IMAGE_ID: z.string().min(1).optional(),
   // ── Correo (beta-onboarding) ────────────────────────────────────────────
   // `file` escribe cada correo como .json en var/emails/; `none` no hace nada.
@@ -130,6 +130,15 @@ const parsed = rawSchema
     message: 'LITELLM_MASTER_KEY es obligatorio cuando VPS_PROVISION_ENABLED=true',
     path: ['LITELLM_MASTER_KEY'],
   })
+  .refine(
+    (v) =>
+      !v.VPS_PROVISION_ENABLED ||
+      new URL(v.LITELLM_BASE_URL).pathname.replace(/\/+$/, '').endsWith('/v1'),
+    {
+      message: 'LITELLM_BASE_URL debe terminar en /v1 cuando VPS_PROVISION_ENABLED=true',
+      path: ['LITELLM_BASE_URL'],
+    },
+  )
   .transform((v) => ({
     ...v,
     PUBLIC_PORTAL_URL: v.PUBLIC_PORTAL_URL ?? 'http://localhost:5173',

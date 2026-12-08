@@ -116,4 +116,57 @@ describe('config/env', () => {
     expect(result.status, 'VPS activo sin LITELLM_MASTER_KEY debe salir con código 1').toBe(1);
     expect(result.stderr).toContain('LITELLM_MASTER_KEY');
   });
+
+  it('con VPS_PROVISION_ENABLED=true y LITELLM_BASE_URL sin /v1 el proceso no arranca', () => {
+    const childEnv: NodeJS.ProcessEnv = {
+      ...process.env,
+      VPS_PROVISION_ENABLED: 'true',
+      LITELLM_MASTER_KEY: 'sk-master-test-key',
+      LITELLM_BASE_URL: 'http://litellm:4000',
+    };
+
+    let result: { status: number | null; stderr: string };
+    try {
+      execFileSync(
+        process.execPath,
+        ['--import', 'tsx', '--eval', `import(${JSON.stringify(envModuleUrl)})`],
+        { cwd: sandboxDir, env: childEnv, stdio: 'pipe', encoding: 'utf8' },
+      );
+      result = { status: 0, stderr: '' };
+    } catch (error) {
+      const failure = error as { status?: number | null; stderr?: string };
+      result = { status: failure.status ?? null, stderr: failure.stderr ?? '' };
+    }
+
+    expect(result.status, 'LITELLM_BASE_URL sin /v1 debe salir con código 1').toBe(1);
+    expect(result.stderr).toContain('LITELLM_BASE_URL debe terminar en /v1');
+  });
+
+  it('los defaults VPS/LiteLLM coinciden con la infraestructura real (V153, EU, /v1)', () => {
+    const childEnv: NodeJS.ProcessEnv = {
+      ...process.env,
+      VPS_PROVISION_ENABLED: 'true',
+      LITELLM_MASTER_KEY: 'sk-master-test-key',
+    };
+    delete childEnv.LITELLM_BASE_URL;
+    delete childEnv.CONTABO_DEFAULT_PRODUCT_ID;
+    delete childEnv.CONTABO_DEFAULT_REGION;
+
+    const stdout = execFileSync(
+      process.execPath,
+      [
+        '--import',
+        'tsx',
+        '--eval',
+        `const { env } = await import(${JSON.stringify(envModuleUrl)}); console.log(JSON.stringify({ baseUrl: env.LITELLM_BASE_URL, productId: env.CONTABO_DEFAULT_PRODUCT_ID, region: env.CONTABO_DEFAULT_REGION }));`,
+      ],
+      { cwd: sandboxDir, env: childEnv, stdio: 'pipe', encoding: 'utf8' },
+    );
+
+    expect(JSON.parse(stdout.trim())).toEqual({
+      baseUrl: 'http://litellm:4000/v1',
+      productId: 'V153',
+      region: 'EU',
+    });
+  });
 });

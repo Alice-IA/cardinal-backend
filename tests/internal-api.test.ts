@@ -182,7 +182,7 @@ describe('internal API: POST /internal/tickets/consume', () => {
 });
 
 describe('internal API: POST /internal/route', () => {
-  it('alice resuelve su agente a {host, port, nodeId}', async () => {
+  it('alice resuelve su agente a SandboxConfig + campos heredados', async () => {
     const response = await post(ROUTE_URL, {
       userId: fixture.alice.id,
       agentId: fixture.alice.primaryAgentId,
@@ -190,8 +190,11 @@ describe('internal API: POST /internal/route', () => {
 
     expect(response.statusCode, 'un agente propio debe resolverse').toBe(200);
     expect(response.json()).toEqual({
-      host: '127.0.0.1',
+      sandboxId: fixture.alice.containerId,
+      endpoint: '127.0.0.1',
       port: 9,
+      transport: 'ws',
+      host: '127.0.0.1',
       nodeId: fixture.alice.nodeId,
     });
   });
@@ -257,13 +260,16 @@ describe('internal API: POST /internal/route', () => {
 });
 
 describe('internal API: POST /internal/route sin agentId (primario)', () => {
-  it('resuelve el agente primario de alice a {host, port, nodeId}', async () => {
+  it('resuelve el agente primario de alice a SandboxConfig + campos heredados', async () => {
     const response = await post(ROUTE_URL, { userId: fixture.alice.id });
 
     expect(response.statusCode, 'sin agentId debe resolver el primario').toBe(200);
     expect(response.json()).toEqual({
-      host: '127.0.0.1',
+      sandboxId: fixture.alice.containerId,
+      endpoint: '127.0.0.1',
       port: 9,
+      transport: 'ws',
+      host: '127.0.0.1',
       nodeId: fixture.alice.nodeId,
     });
   });
@@ -283,8 +289,11 @@ describe('internal API: POST /internal/route sin agentId (primario)', () => {
 
     expect(response.statusCode, 'el subagente no debe cambiar la ruta').toBe(200);
     expect(response.json()).toEqual({
-      host: '127.0.0.1',
+      sandboxId: fixture.alice.containerId,
+      endpoint: '127.0.0.1',
       port: 9,
+      transport: 'ws',
+      host: '127.0.0.1',
       nodeId: fixture.alice.nodeId,
     });
   });
