@@ -76,6 +76,27 @@ const rawSchema = z.object({
   // Timeout de las llamadas HTTP al manager (el manager tiene el suyo para
   // deploy.sh).
   PROVISION_TIMEOUT_MS: z.coerce.number().int().positive().default(180_000),
+  // ── Aprovisionamiento VPS (Contabo) y LiteLLM ───────────────────────────
+  // Cuando está activo (`true`), se exige LITELLM_MASTER_KEY al arrancar.
+  VPS_PROVISION_ENABLED: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
+  // URL base de LiteLLM (se usa para crear virtual keys y se pasa al cloud-init
+  // como `modelBaseUrl`).
+  LITELLM_BASE_URL: z
+    .url({ error: 'LITELLM_BASE_URL debe ser una URL válida' })
+    .default('http://litellm:4000'),
+  // Master key de LiteLLM. Obligatoria solo cuando VPS_PROVISION_ENABLED=true.
+  // Nunca se loguea ni se expone en errores.
+  LITELLM_MASTER_KEY: z.string().min(1).optional(),
+  // Presupuesto por defecto por virtual key (USD) y ventana de renovación.
+  LITELLM_DEFAULT_BUDGET_USD: z.coerce.number().positive().default(5),
+  LITELLM_BUDGET_DURATION: z.string().min(1).default('1m'),
+  // Defaults de Contabo enviados al Sandbox Manager.
+  CONTABO_DEFAULT_PRODUCT_ID: z.string().min(1).default('V91'),
+  CONTABO_DEFAULT_REGION: z.string().min(1).default('US-central'),
+  CONTABO_DEFAULT_IMAGE_ID: z.string().min(1).optional(),
   // ── Correo (beta-onboarding) ────────────────────────────────────────────
   // `file` escribe cada correo como .json en var/emails/; `none` no hace nada.
   EMAIL_TRANSPORT: z.enum(['file', 'none', 'resend']).default('file'),
@@ -104,6 +125,10 @@ const parsed = rawSchema
   .refine((v) => v.NODE_ENV !== 'production' || v.PUBLIC_PORTAL_URL !== undefined, {
     message: 'PUBLIC_PORTAL_URL es obligatorio en producción',
     path: ['PUBLIC_PORTAL_URL'],
+  })
+  .refine((v) => !v.VPS_PROVISION_ENABLED || v.LITELLM_MASTER_KEY !== undefined, {
+    message: 'LITELLM_MASTER_KEY es obligatorio cuando VPS_PROVISION_ENABLED=true',
+    path: ['LITELLM_MASTER_KEY'],
   })
   .transform((v) => ({
     ...v,

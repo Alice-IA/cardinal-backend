@@ -49,6 +49,9 @@ const provisionCallbackBody = z.object({
   port: z.coerce.number().int().min(1).max(65535).optional(),
   transport: z.enum(['ws', 'wss']).optional(),
   containerId: z.string().min(1).optional(),
+  instanceId: z
+    .union([z.string().min(1), z.number().int().positive().transform(String)])
+    .optional(),
   code: z.string().min(1).optional(),
   message: z.string().optional(),
 });

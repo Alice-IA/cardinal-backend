@@ -95,4 +95,25 @@ describe('config/env', () => {
     expect(result.status, 'producción sin PUBLIC_PORTAL_URL debe salir con código 1').toBe(1);
     expect(result.stderr).toContain('PUBLIC_PORTAL_URL es obligatorio en producción');
   });
+
+  it('con VPS_PROVISION_ENABLED=true sin LITELLM_MASTER_KEY el proceso no arranca', () => {
+    const childEnv: NodeJS.ProcessEnv = { ...process.env, VPS_PROVISION_ENABLED: 'true' };
+    delete childEnv.LITELLM_MASTER_KEY;
+
+    let result: { status: number | null; stderr: string };
+    try {
+      execFileSync(
+        process.execPath,
+        ['--import', 'tsx', '--eval', `import(${JSON.stringify(envModuleUrl)})`],
+        { cwd: sandboxDir, env: childEnv, stdio: 'pipe', encoding: 'utf8' },
+      );
+      result = { status: 0, stderr: '' };
+    } catch (error) {
+      const failure = error as { status?: number | null; stderr?: string };
+      result = { status: failure.status ?? null, stderr: failure.stderr ?? '' };
+    }
+
+    expect(result.status, 'VPS activo sin LITELLM_MASTER_KEY debe salir con código 1').toBe(1);
+    expect(result.stderr).toContain('LITELLM_MASTER_KEY');
+  });
 });

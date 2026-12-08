@@ -74,6 +74,9 @@ model Container {
   // correspondiente devuelve 404 SANDBOX_NOT_FOUND a propósito.
   wsSecretCiphertext     String? @map("ws_secret_ciphertext") @db.Text
   attachSecretCiphertext String? @map("attach_secret_ciphertext") @db.Text
+  // Virtual key de LiteLLM por sandbox VPS: key_id para gestión/gasto y valor cifrado.
+  litellmKeyId           String? @map("litellm_key_id") @db.Text
+  litellmKeyCiphertext   String? @map("litellm_key_ciphertext") @db.Text
   // Aprovisionamiento (fase provision): el backend es la fuente de verdad.
   jobId                 String?  @unique @map("job_id") @db.Text
   provider              String   @default("docker") @db.Text
@@ -82,6 +85,8 @@ model Container {
   // Los escribe el callback del manager (y la reconciliación al arrancar).
   internalHost          String?  @map("internal_host") @db.Text
   containerId           String?  @map("container_id") @db.Text
+  // Identificador de instancia del proveedor VPS (p. ej. Contabo).
+  instanceId            String?  @map("instance_id") @db.Text
   provisionAttempts     Int      @default(0) @map("provision_attempts") @db.Integer
   agentCreationAttempts Int      @default(0) @map("agent_creation_attempts") @db.Integer
   provisionError        String?  @map("provision_error") @db.Text

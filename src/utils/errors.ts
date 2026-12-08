@@ -23,7 +23,8 @@ export type ErrorCode =
   | 'INVITATION_INVALID'
   | 'VERIFICATION_INVALID'
   | 'EMAIL_NOT_VERIFIED'
-  | 'PROMO_CODE_INVALID';
+  | 'PROMO_CODE_INVALID'
+  | 'SUBSCRIPTION_REQUIRED';
 
 export interface ErrorDetail {
   field: string;
@@ -110,3 +111,7 @@ export const emailNotVerified = (message = 'Debes verificar tu correo electróni
 
 export const promoCodeInvalid = () =>
   new AppError('PROMO_CODE_INVALID', 400, 'Código promocional inválido');
+
+export const subscriptionRequired = (
+  message = 'Se requiere una suscripción activa para crear un sandbox',
+) => new AppError('SUBSCRIPTION_REQUIRED', 402, message);

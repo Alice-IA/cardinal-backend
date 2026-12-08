@@ -5,6 +5,7 @@ import { app } from './app';
 import { env } from './config/env';
 import { prisma } from './config/prisma';
 import { buildControlPlaneApp } from './control-plane/app';
+import { createLiteLlmClient } from './modules/billing/litellm.service';
 import { defaultAgentFactory } from './modules/provision/agent-factory';
 import { createManagerClient } from './modules/provision/manager-client';
 import {
@@ -234,6 +235,22 @@ export async function startServer(): Promise<void> {
     encryptionKey: Buffer.from(env.TOKEN_ENCRYPTION_KEY, 'base64'),
     logger,
     systemPrompt,
+    ...(env.LITELLM_MASTER_KEY
+      ? {
+          litellm: createLiteLlmClient({
+            baseUrl: env.LITELLM_BASE_URL,
+            masterKey: env.LITELLM_MASTER_KEY,
+            defaultBudgetUsd: env.LITELLM_DEFAULT_BUDGET_USD,
+            budgetDuration: env.LITELLM_BUDGET_DURATION,
+          }),
+        }
+      : {}),
+    vpsDefaults: {
+      modelBaseUrl: env.LITELLM_BASE_URL,
+      productId: env.CONTABO_DEFAULT_PRODUCT_ID,
+      region: env.CONTABO_DEFAULT_REGION,
+      ...(env.CONTABO_DEFAULT_IMAGE_ID ? { imageId: env.CONTABO_DEFAULT_IMAGE_ID } : {}),
+    },
   };
 
   const built = await buildHttpServer(ticketDeps, logger, provisionDeps, {

@@ -97,7 +97,7 @@ export const MAX_PROVISION_ERROR_MESSAGE = 500;
  * entero en `provision_error`.
  */
 const SENSITIVE_FIELD =
-  /["']?\b(authToken|headers|config|url)\b["']?\s*[:=]\s*(?:"(?:[^"\\]|\\.)*"|\{[^{}]*\}|\[[^\[\]]*\]|[^\s,;]+)/gi;
+  /["']?\b(authToken|wsSecret|attachSecret|modelKey|masterKey|apiKey|authorization|headers|config|url)\b["']?\s*[:=]\s*(?:"(?:[^"\\]|\\.)*"|\{[^{}]*\}|\[[^\[\]]*\]|[^\s,;]+)/gi;
 
 function asRecord(error: unknown): Record<string, unknown> | null {
   return typeof error === 'object' && error !== null

@@ -16,8 +16,16 @@ export interface ManagerProvisionRequest {
   jobId: string;
   sandboxId: string;
   userId: string;
-  /** SHA-256 hex (64) del STRING utf8 que viaja en Authorization: Bearer. */
-  tokenSha256: string;
+  /** SHA-256 hex (64) del STRING utf8 que viaja en Authorization: Bearer (camino Docker). */
+  tokenSha256?: string;
+  /** Campos opcionales del camino VPS (Contabo) — viajan al cloud-init. */
+  wsSecret?: string;
+  attachSecret?: string;
+  modelKey?: string;
+  modelBaseUrl?: string;
+  imageId?: string;
+  productId?: string;
+  region?: string;
 }
 
 /** Callback manager → backend: POST {BACKEND_URL}/internal/provision/ready. */
@@ -29,6 +37,7 @@ export interface ManagerCallback {
   port?: number;
   transport?: string;
   containerId?: string;
+  instanceId?: string;
   code?: string;
   message?: string;
 }
@@ -42,6 +51,7 @@ export interface ManagerJobStatus {
   port?: number;
   transport?: string;
   containerId?: string;
+  instanceId?: string;
   code?: string;
   message?: string;
 }
@@ -149,6 +159,9 @@ export function createManagerClient(options: ManagerClientOptions): SandboxManag
         port: asNumber(body.port),
         transport: asString(body.transport),
         containerId: asString(body.containerId),
+        instanceId:
+          asString(body.instanceId) ??
+          (asNumber(body.instanceId) !== undefined ? String(body.instanceId) : undefined),
         code: asString(body.code),
         message: asString(body.message),
       };

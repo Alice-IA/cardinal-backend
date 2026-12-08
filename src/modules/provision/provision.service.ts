@@ -1,13 +1,19 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import type { PrismaClient } from '@prisma/client';
+import type { Prisma, PrismaClient } from '@prisma/client';
 import type { Logger } from 'pino';
 import { env } from '../../config/env';
 import { decryptToken, encryptToken } from '../../utils/crypto';
-import { nodeUnavailable, notFound } from '../../utils/errors';
+import { nodeUnavailable, notFound, tokenInvalid } from '../../utils/errors';
+import {
+  createLiteLlmClient,
+  type LiteLlmClient,
+} from '../billing/litellm.service';
+import { mintSandboxToken } from '../sandbox/jwt.service';
 import { normalizeProvisionError, type AgentFactory } from './agent-factory';
 import type {
   ManagerCallback,
   ManagerJobStatus,
+  ManagerProvisionRequest,
   OrphanContainer,
   SandboxManagerClient,
 } from './manager-client';
@@ -31,6 +37,13 @@ import type {
  * con réplicas hay que mover la cola y los locks a Redis (ver README).
  */
 
+export interface VpsProvisionDefaults {
+  modelBaseUrl?: string;
+  productId?: string;
+  region?: string;
+  imageId?: string;
+}
+
 export interface ProvisionDeps {
   prisma: PrismaClient;
   manager: SandboxManagerClient;
@@ -39,6 +52,10 @@ export interface ProvisionDeps {
   logger: Logger;
   systemPrompt: string;
   now?: () => Date;
+  /** Cliente de LiteLLM para virtual keys en el camino VPS (Contabo). */
+  litellm?: LiteLlmClient;
+  /** Defaults de modelo y Contabo para el camino VPS. */
+  vpsDefaults?: VpsProvisionDefaults;
 }
 
 export interface ReconcileReport {
@@ -49,6 +66,16 @@ export interface ReconcileReport {
 
 /** Filas a recuperar al arrancar (el manager perdió su Map en memoria). */
 export const RECONCILABLE_STATUSES = ['provisioning', 'agent_failed'] as const;
+
+/** Estados que bloquean crear un segundo sandbox para el mismo usuario (idempotencia). */
+export const ACTIVE_SANDBOX_STATUSES = [
+  'provisioning',
+  'provisioned',
+  'agent_failed',
+  'running',
+] as const;
+
+const DEFAULT_VPS_PORT = 4500;
 
 const MAX_MANAGER_ATTEMPTS = 3;
 const MAX_AGENT_ATTEMPTS = 3;
@@ -129,6 +156,300 @@ export async function enqueueProvision(
   });
 
   return { jobId };
+}
+
+function generateDistinctHs256Secrets(): { wsSecret: string; attachSecret: string } {
+  const wsSecret = randomBytes(32).toString('hex');
+  let attachSecret = randomBytes(32).toString('hex');
+  while (attachSecret === wsSecret) {
+    attachSecret = randomBytes(32).toString('hex');
+  }
+  return { wsSecret, attachSecret };
+}
+
+type DbClient = PrismaClient | Prisma.TransactionClient;
+
+async function insertVpsContainerRow(
+  db: DbClient,
+  userId: string,
+  deps: ProvisionDeps,
+): Promise<{ jobId: string; sandboxId: string }> {
+  const jobId = randomUUID();
+  const sandboxId = randomUUID();
+  const { wsSecret, attachSecret } = generateDistinctHs256Secrets();
+
+  await db.container.create({
+    data: {
+      id: sandboxId,
+      userId,
+      jobId,
+      status: 'provisioning',
+      provider: 'contabo',
+      nodeId: null,
+      transport: 'ws',
+      wsSecretCiphertext: encryptToken(wsSecret, deps.encryptionKey),
+      attachSecretCiphertext: encryptToken(attachSecret, deps.encryptionKey),
+    },
+  });
+
+  return { jobId, sandboxId };
+}
+
+function scheduleVpsProvision(jobId: string, deps: ProvisionDeps): void {
+  setImmediate(() => {
+    void runVpsProvision(jobId, deps).catch((error: unknown) => {
+      logProvisionError(deps, { jobId }, error, 'fallo no controlado en runVpsProvision');
+    });
+  });
+}
+
+export interface ExistingSandboxSnapshot {
+  status: string;
+  jobId: string | null;
+  node: { status: string } | null;
+  lastSeenAt: string | null;
+}
+
+export type RequestVpsSandboxResult =
+  | { created: true; jobId: string }
+  | { created: false; sandbox: ExistingSandboxSnapshot };
+
+/**
+ * Entrada idempotente para `POST /api/sandbox`.
+ *
+ * Serializa sobre la fila del usuario con `FOR UPDATE` para que dos clicks
+ * simultáneos nunca creen ni facturen dos VPS: si ya existe un contenedor en
+ * estado activo (`provisioning | provisioned | agent_failed | running`),
+ * devuelve su estado actual sin encolar nada nuevo.
+ */
+export async function requestVpsSandbox(
+  userId: string,
+  deps: ProvisionDeps,
+): Promise<RequestVpsSandboxResult> {
+  const result = await deps.prisma.$transaction(async (tx): Promise<RequestVpsSandboxResult> => {
+    const lockedUsers = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT id FROM users WHERE id = ${userId}::uuid FOR UPDATE
+    `;
+    if (!lockedUsers[0]) {
+      throw tokenInvalid();
+    }
+
+    const existing = await tx.container.findFirst({
+      where: {
+        userId,
+        status: { in: [...ACTIVE_SANDBOX_STATUSES] },
+      },
+      select: {
+        status: true,
+        jobId: true,
+        node: {
+          select: {
+            status: true,
+            lastSeenAt: true,
+          },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    if (existing) {
+      return {
+        created: false,
+        sandbox: {
+          status: existing.status,
+          jobId: existing.jobId,
+          node: existing.node ? { status: existing.node.status } : null,
+          lastSeenAt: existing.node?.lastSeenAt ? existing.node.lastSeenAt.toISOString() : null,
+        },
+      };
+    }
+
+    const { jobId } = await insertVpsContainerRow(tx, userId, deps);
+    return { created: true, jobId };
+  });
+
+  if (result.created) {
+    scheduleVpsProvision(result.jobId, deps);
+  }
+
+  return result;
+}
+
+/**
+ * Aprovisionamiento VPS (Contabo), paralelo a `enqueueProvision` (Docker).
+ *
+ * - No busca nodo: el nodo nace cuando llega el callback con la IP de la VPS.
+ * - Genera dos secretos HS256 distintos (ws y attach) y los persiste cifrados.
+ * - Encola `runVpsProvision`, que crea la virtual key de LiteLLM y llama al
+ *   manager con `wsSecret`, `attachSecret`, `modelKey`, `modelBaseUrl`,
+ *   `productId` y `region`.
+ */
+export async function enqueueVpsProvision(
+  userId: string,
+  deps: ProvisionDeps,
+): Promise<{ jobId: string }> {
+  const { jobId } = await insertVpsContainerRow(deps.prisma, userId, deps);
+  scheduleVpsProvision(jobId, deps);
+  return { jobId };
+}
+
+/**
+ * Ejecuta un intento de aprovisionamiento VPS: crea (o recupera) la virtual key
+ * de LiteLLM y envía la orden al Sandbox Manager. Si LiteLLM falla, marca el
+ * job con código `MODEL_KEY_FAILED` y NO llama al manager.
+ */
+export async function runVpsProvision(jobId: string, deps: ProvisionDeps): Promise<void> {
+  const running = inFlight.get(jobId);
+  if (running) {
+    await running.catch(() => {
+      // El intento en curso ya registró su error; no se propaga al llamante.
+    });
+    return;
+  }
+
+  const task = runVpsProvisionOnce(jobId, deps).finally(() => {
+    inFlight.delete(jobId);
+  });
+  inFlight.set(jobId, task);
+  await task;
+}
+
+function resolveLiteLlmClient(deps: ProvisionDeps): LiteLlmClient | null {
+  if (deps.litellm) return deps.litellm;
+  if (!env.LITELLM_MASTER_KEY) return null;
+  return createLiteLlmClient({
+    baseUrl: env.LITELLM_BASE_URL,
+    masterKey: env.LITELLM_MASTER_KEY,
+    defaultBudgetUsd: env.LITELLM_DEFAULT_BUDGET_USD,
+    budgetDuration: env.LITELLM_BUDGET_DURATION,
+  });
+}
+
+async function runVpsProvisionOnce(jobId: string, deps: ProvisionDeps): Promise<void> {
+  const row = await deps.prisma.container.findUnique({
+    where: { jobId },
+    select: {
+      id: true,
+      userId: true,
+      status: true,
+      provider: true,
+      wsSecretCiphertext: true,
+      attachSecretCiphertext: true,
+      litellmKeyId: true,
+      litellmKeyCiphertext: true,
+      provisionErrorCode: true,
+    },
+  });
+  if (!row || row.status !== 'provisioning') return;
+
+  if (!row.wsSecretCiphertext || !row.attachSecretCiphertext) {
+    await markProvisionError(
+      row.id,
+      'SECRETS_MISSING',
+      'La fila de provisión VPS no tiene secretos ws/attach cifrados',
+      deps,
+    );
+    return;
+  }
+
+  const claimed = await deps.prisma.container.updateMany({
+    where: { jobId, status: 'provisioning' },
+    data: { provisionErrorCode: row.provisionErrorCode },
+  });
+  if (claimed.count === 0) return;
+
+  let wsSecret: string;
+  let attachSecret: string;
+  try {
+    wsSecret = decryptToken(row.wsSecretCiphertext, deps.encryptionKey);
+    attachSecret = decryptToken(row.attachSecretCiphertext, deps.encryptionKey);
+  } catch (error) {
+    const normalized = normalizeProvisionError(error);
+    await markProvisionError(row.id, 'SECRET_DECRYPT_FAILED', normalized.message, deps);
+    return;
+  }
+
+  let modelKey: string;
+  if (row.litellmKeyCiphertext) {
+    try {
+      modelKey = decryptToken(row.litellmKeyCiphertext, deps.encryptionKey);
+    } catch (error) {
+      const normalized = normalizeProvisionError(error);
+      await markProvisionError(row.id, 'MODEL_KEY_FAILED', normalized.message, deps);
+      return;
+    }
+  } else {
+    const litellm = resolveLiteLlmClient(deps);
+    if (!litellm) {
+      await markProvisionError(
+        row.id,
+        'MODEL_KEY_FAILED',
+        'LiteLLM no está configurado para crear la virtual key',
+        deps,
+      );
+      return;
+    }
+
+    try {
+      const created = await litellm.createSandboxKey({
+        sandboxId: row.id,
+        userId: row.userId,
+      });
+      modelKey = created.key;
+
+      await deps.prisma.container.update({
+        where: { id: row.id },
+        data: {
+          litellmKeyId: created.keyId,
+          litellmKeyCiphertext: encryptToken(created.key, deps.encryptionKey),
+        },
+      });
+    } catch (error) {
+      const normalized = normalizeProvisionError(error);
+      await markProvisionError(row.id, 'MODEL_KEY_FAILED', normalized.message, deps);
+      deps.logger.error(
+        { jobId, sandboxId: row.id, code: 'MODEL_KEY_FAILED', message: normalized.message },
+        'falló la creación de la virtual key de LiteLLM; no se llama al manager',
+      );
+      return;
+    }
+  }
+
+  const modelBaseUrl = deps.vpsDefaults?.modelBaseUrl ?? env.LITELLM_BASE_URL;
+  const productId = deps.vpsDefaults?.productId ?? env.CONTABO_DEFAULT_PRODUCT_ID;
+  const region = deps.vpsDefaults?.region ?? env.CONTABO_DEFAULT_REGION;
+  const imageId = deps.vpsDefaults?.imageId ?? env.CONTABO_DEFAULT_IMAGE_ID;
+
+  const provisionRequest: ManagerProvisionRequest = {
+    jobId,
+    sandboxId: row.id,
+    userId: row.userId,
+    wsSecret,
+    attachSecret,
+    modelKey,
+    modelBaseUrl,
+    productId,
+    region,
+    ...(imageId ? { imageId } : {}),
+  };
+
+  let status: number;
+  try {
+    ({ status } = await deps.manager.provision(provisionRequest));
+  } catch (error) {
+    await handleManagerFailure(row.id, jobId, error, deps, () => runVpsProvision(jobId, deps));
+    return;
+  }
+
+  if (status !== 202) {
+    await handleManagerFailure(
+      row.id,
+      jobId,
+      new Error(`manager respondió ${status} en POST /provision`),
+      deps,
+      () => runVpsProvision(jobId, deps),
+    );
+  }
 }
 
 /**
@@ -221,6 +542,7 @@ async function handleManagerFailure(
   jobId: string,
   error: unknown,
   deps: ProvisionDeps,
+  retryRunner: () => Promise<void> = () => runProvision(jobId, deps),
 ): Promise<void> {
   const { message } = normalizeProvisionError(error);
 
@@ -251,7 +573,7 @@ async function handleManagerFailure(
   const delay =
     BACKOFF_MS[updated.provisionAttempts - 1] ?? BACKOFF_MS[BACKOFF_MS.length - 1]!;
   const timer = setTimeout(() => {
-    void runProvision(jobId, deps).catch((retryError: unknown) => {
+    void retryRunner().catch((retryError: unknown) => {
       logProvisionError(deps, { jobId }, retryError, 'reintento de provisión falló');
     });
   }, delay);
@@ -283,7 +605,18 @@ export async function onManagerCallback(
   payload: ManagerCallback,
   deps: ProvisionDeps,
 ): Promise<void> {
-  const row = await deps.prisma.container.findUnique({ where: { jobId: payload.jobId } });
+  const row = await deps.prisma.container.findUnique({
+    where: { jobId: payload.jobId },
+    select: {
+      id: true,
+      userId: true,
+      status: true,
+      provider: true,
+      transport: true,
+      tokenCiphertext: true,
+      wsSecretCiphertext: true,
+    },
+  });
   if (!row || row.status !== 'provisioning') return;
 
   if (!payload.ok) {
@@ -307,26 +640,84 @@ export async function onManagerCallback(
 
   const transport = payload.transport ?? row.transport ?? 'ws';
   const internalHost = payload.internalHost ?? null;
-  const port = payload.port ?? null;
+  const isContabo = row.provider === 'contabo';
+  const port = payload.port ?? (isContabo ? DEFAULT_VPS_PORT : null);
   // El callback no trae tlsServername: en wss el SNI es el host interno.
   const tlsServername = transport === 'wss' ? internalHost : null;
 
-  // Escritura condicional: dos callbacks concurrentes solo crean un agente.
-  const claimed = await deps.prisma.container.updateMany({
-    where: { id: row.id, status: 'provisioning' },
-    data: {
-      status: 'running',
-      internalHost,
-      containerPort: port,
-      transport,
-      tlsServername,
-      containerId: payload.containerId ?? null,
-      provisionError: null,
-      provisionErrorCode: null,
-      errorMessage: null,
-    },
-  });
-  if (claimed.count === 0) return;
+  if (isContabo) {
+    const now = deps.now ? deps.now() : new Date();
+    const claimed = await deps.prisma.$transaction(async (tx): Promise<boolean> => {
+      const locked = await tx.$queryRaw<Array<{ id: string; status: string }>>`
+        SELECT id, status
+        FROM containers
+        WHERE id = ${row.id}
+        FOR UPDATE
+      `;
+      if (!locked[0] || locked[0].status !== 'provisioning') {
+        return false;
+      }
+
+      let linkedNodeId: string | null = null;
+      if (internalHost !== null && port !== null) {
+        linkedNodeId = `vps-${row.id}`;
+        await tx.node.upsert({
+          where: { id: linkedNodeId },
+          create: {
+            id: linkedNodeId,
+            host: internalHost,
+            port,
+            status: 'up',
+            lastSeenAt: now,
+          },
+          update: {
+            host: internalHost,
+            port,
+            status: 'up',
+            lastSeenAt: now,
+          },
+        });
+      }
+
+      await tx.container.update({
+        where: { id: row.id },
+        data: {
+          status: 'running',
+          ...(linkedNodeId ? { nodeId: linkedNodeId } : {}),
+          internalHost,
+          containerPort: port,
+          transport,
+          tlsServername,
+          containerId: payload.containerId ?? null,
+          instanceId: payload.instanceId ?? null,
+          provisionError: null,
+          provisionErrorCode: null,
+          errorMessage: null,
+        },
+      });
+
+      return true;
+    });
+
+    if (!claimed) return;
+  } else {
+    // Escritura condicional: dos callbacks concurrentes solo crean un agente.
+    const claimed = await deps.prisma.container.updateMany({
+      where: { id: row.id, status: 'provisioning' },
+      data: {
+        status: 'running',
+        internalHost,
+        containerPort: port,
+        transport,
+        tlsServername,
+        containerId: payload.containerId ?? null,
+        provisionError: null,
+        provisionErrorCode: null,
+        errorMessage: null,
+      },
+    });
+    if (claimed.count === 0) return;
+  }
 
   if (internalHost === null || port === null) {
     await markAgentFailed(
@@ -342,6 +733,7 @@ export async function onManagerCallback(
       containerId: row.id,
       userId: row.userId,
       tokenCiphertext: row.tokenCiphertext,
+      wsSecretCiphertext: row.wsSecretCiphertext,
     },
     { baseUrl: `${transport}://${internalHost}:${port}` },
     deps,
@@ -352,6 +744,7 @@ interface AgentTarget {
   containerId: string;
   userId: string;
   tokenCiphertext: string | null;
+  wsSecretCiphertext?: string | null;
 }
 
 /**
@@ -372,10 +765,14 @@ async function createAgentWithRetries(
     });
 
     try {
-      if (!target.tokenCiphertext) {
-        throw new Error('La fila de provisión no tiene token_ciphertext');
+      let token: string;
+      if (target.tokenCiphertext) {
+        token = decryptToken(target.tokenCiphertext, deps.encryptionKey);
+      } else if (target.wsSecretCiphertext) {
+        token = await mintSandboxToken(target.containerId, 'ws', deps.encryptionKey);
+      } else {
+        throw new Error('La fila de provisión no tiene token_ciphertext ni ws_secret_ciphertext');
       }
-      const token = decryptToken(target.tokenCiphertext, deps.encryptionKey);
 
       const { agentId } = await deps.agentFactory.create({
         baseUrl: connection.baseUrl,
@@ -542,19 +939,44 @@ export async function reconcileOnStartup(deps: ProvisionDeps): Promise<Reconcile
     if (job.status === 'ready') {
       const transport = job.transport ?? row.transport ?? 'ws';
       const internalHost = job.internalHost ?? row.internalHost;
-      const port = job.port ?? row.containerPort;
+      const isContabo = row.provider === 'contabo';
+      const port = job.port ?? row.containerPort ?? (isContabo ? DEFAULT_VPS_PORT : null);
       const tlsServername =
         transport === 'wss' ? internalHost : row.tlsServername;
+
+      let linkedNodeId: string | undefined;
+      if (isContabo && internalHost !== null && port !== null) {
+        const now = deps.now ? deps.now() : new Date();
+        linkedNodeId = `vps-${row.id}`;
+        await deps.prisma.node.upsert({
+          where: { id: linkedNodeId },
+          create: {
+            id: linkedNodeId,
+            host: internalHost,
+            port,
+            status: 'up',
+            lastSeenAt: now,
+          },
+          update: {
+            host: internalHost,
+            port,
+            status: 'up',
+            lastSeenAt: now,
+          },
+        });
+      }
 
       await deps.prisma.container.update({
         where: { id: row.id },
         data: {
           status: 'running',
+          ...(linkedNodeId ? { nodeId: linkedNodeId } : {}),
           internalHost,
           containerPort: port,
           transport,
           tlsServername,
           containerId: job.containerId ?? row.containerId,
+          ...(job.instanceId !== undefined ? { instanceId: job.instanceId } : {}),
           provisionError: null,
           provisionErrorCode: null,
           errorMessage: null,
@@ -572,6 +994,7 @@ export async function reconcileOnStartup(deps: ProvisionDeps): Promise<Reconcile
           containerId: row.id,
           userId: row.userId,
           tokenCiphertext: row.tokenCiphertext,
+          wsSecretCiphertext: row.wsSecretCiphertext,
         },
         { baseUrl: `${transport}://${internalHost}:${port}` },
         deps,
