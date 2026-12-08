@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { Writable } from 'node:stream';
 import { jwtVerify } from 'jose';
 import pino from 'pino';
@@ -9,6 +11,8 @@ import { buildControlPlaneApp } from '../src/control-plane/app';
 import { resolvePrimaryRoute } from '../src/modules/agents/ownership.service';
 import {
   createLiteLlmClient,
+  deriveLiteLlmAdminBaseUrl,
+  resolveLiteLlmAdminBaseUrl,
   LiteLlmError,
   type CreateSandboxKeyInput,
   type CreatedSandboxKey,
@@ -595,10 +599,69 @@ describe('POST /api/sandbox y aprovisionamiento VPS (Contabo)', () => {
   });
 });
 
+describe('deriveLiteLlmAdminBaseUrl', () => {
+  it('quita un /v1 final (con o sin barra) y deja intacto el resto', () => {
+    expect(deriveLiteLlmAdminBaseUrl('http://litellm:4000/v1')).toBe('http://litellm:4000');
+    expect(deriveLiteLlmAdminBaseUrl('http://litellm:4000/v1/')).toBe('http://litellm:4000');
+    expect(deriveLiteLlmAdminBaseUrl('http://litellm:4000')).toBe('http://litellm:4000');
+    expect(deriveLiteLlmAdminBaseUrl('http://litellm:4000/v1/proxy')).toBe(
+      'http://litellm:4000/v1/proxy',
+    );
+    expect(deriveLiteLlmAdminBaseUrl('https://proxy.example.com/litellm/v1')).toBe(
+      'https://proxy.example.com/litellm',
+    );
+    expect(deriveLiteLlmAdminBaseUrl('http://litellm:4000/v10')).toBe(
+      'http://litellm:4000/v10',
+    );
+  });
+});
+
+describe('resolveLiteLlmAdminBaseUrl', () => {
+  it('prefiere la URL de administración explícita sobre la derivación', () => {
+    // Producción: la pública sólo sirve `/v1/*` por el túnel, así que su raíz
+    // no existe; la administración tiene que ir por la red interna.
+    expect(
+      resolveLiteLlmAdminBaseUrl({
+        adminUrl: 'http://litellm:4000',
+        baseUrl: 'https://llm.argus-ai.dev/v1',
+      }),
+    ).toBe('http://litellm:4000');
+  });
+
+  it('sin URL explícita deriva la base quitando el /v1 final', () => {
+    expect(resolveLiteLlmAdminBaseUrl({ baseUrl: 'http://litellm:4000/v1' })).toBe(
+      'http://litellm:4000',
+    );
+  });
+
+  it('createSandboxKey usa la base de administración y nunca la pública con /v1', async () => {
+    const calls: Array<{ url: string; init?: RequestInit }> = [];
+    const fetchMock: typeof fetch = async (input, init) => {
+      calls.push({ url: String(input), init });
+      return new Response(
+        JSON.stringify({ key: 'sk-virtual-abc', token_id: 'kid-abc' }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    };
+
+    const client = createLiteLlmClient({
+      baseUrl: 'https://llm.argus-ai.dev/v1',
+      adminUrl: 'http://litellm:4000',
+      masterKey: 'sk-master-test',
+      fetchImpl: fetchMock,
+    });
+
+    await client.createSandboxKey({ sandboxId: 'sbx-1', userId: 'usr-1' });
+
+    expect(calls[0]!.url).toBe('http://litellm:4000/key/generate');
+    expect(calls[0]!.url).not.toContain('argus-ai.dev');
+  });
+});
+
 describe('cliente de LiteLLM (litellm.service.ts, sin red)', () => {
   const MASTER_KEY = 'sk-master-super-secret-never-log-me';
 
-  it('createSandboxKey envía POST /key/generate con Bearer, key_alias, presupuesto y metadata', async () => {
+  it('createSandboxKey envía POST /key/generate en la raíz de administración (sin /v1)', async () => {
     const calls: Array<{ url: string; init?: RequestInit }> = [];
     const fetchMock: typeof fetch = async (input, init) => {
       calls.push({ url: String(input), init });
@@ -623,7 +686,7 @@ describe('cliente de LiteLLM (litellm.service.ts, sin red)', () => {
 
     expect(result).toEqual({ key: 'sk-virtual-123', keyId: 'kid-999' });
     expect(calls).toHaveLength(1);
-    expect(calls[0]!.url).toBe('http://litellm.test:4000/v1/key/generate');
+    expect(calls[0]!.url).toBe('http://litellm.test:4000/key/generate');
     expect(calls[0]!.init?.method).toBe('POST');
     expect((calls[0]!.init?.headers as Record<string, string>).Authorization).toBe(
       `Bearer ${MASTER_KEY}`,
@@ -636,7 +699,7 @@ describe('cliente de LiteLLM (litellm.service.ts, sin red)', () => {
     });
   });
 
-  it('deleteSandboxKey envía POST /key/delete con keys:[keyId]', async () => {
+  it('deleteSandboxKey envía POST /key/delete en la raíz (sin /v1) con keys:[keyId]', async () => {
     const calls: Array<{ url: string; init?: RequestInit }> = [];
     const fetchMock: typeof fetch = async (input, init) => {
       calls.push({ url: String(input), init });
@@ -651,13 +714,13 @@ describe('cliente de LiteLLM (litellm.service.ts, sin red)', () => {
 
     await client.deleteSandboxKey('kid-999');
 
-    expect(calls[0]!.url).toBe('http://litellm.test:4000/v1/key/delete');
+    expect(calls[0]!.url).toBe('http://litellm.test:4000/key/delete');
     expect(JSON.parse(String(calls[0]!.init?.body))).toEqual({ keys: ['kid-999'] });
   });
 
-  it('getKeySpend consulta GET /key/info y devuelve gasto y tokens', async () => {
+  it('getKeySpend consulta GET /key/info en la raíz (sin /v1) y devuelve gasto y tokens', async () => {
     const fetchMock: typeof fetch = async (input) => {
-      expect(String(input)).toBe('http://litellm.test:4000/v1/key/info?key=kid-999');
+      expect(String(input)).toBe('http://litellm.test:4000/key/info?key=kid-999');
       return new Response(
         JSON.stringify({
           key: 'kid-999',
@@ -680,6 +743,66 @@ describe('cliente de LiteLLM (litellm.service.ts, sin red)', () => {
       maxBudgetUsd: 5,
       totalTokens: 18420,
     });
+  });
+
+  it('regresión: contra un servidor LiteLLM simulado que devuelve 404 en /v1/key/*, createSandboxKey pega a /key/generate y el sandbox sigue recibiendo modelBaseUrl con /v1', async () => {
+    const receivedPaths: string[] = [];
+    const server = createServer((req, res) => {
+      receivedPaths.push(req.url ?? '');
+      if (req.method === 'POST' && req.url === '/key/generate') {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ key: 'sk-litellm-root-ok', token_id: 'kid-root-ok' }));
+        return;
+      }
+      res.writeHead(404, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ detail: 'Not Found' }));
+    });
+
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as AddressInfo;
+    const baseUrlWithV1 = `http://127.0.0.1:${port}/v1`;
+
+    try {
+      const client = createLiteLlmClient({
+        baseUrl: baseUrlWithV1,
+        masterKey: MASTER_KEY,
+      });
+
+      const created = await client.createSandboxKey({
+        sandboxId: 'sb-regression',
+        userId: 'user-regression',
+      });
+      expect(created).toEqual({ key: 'sk-litellm-root-ok', keyId: 'kid-root-ok' });
+      expect(receivedPaths).toEqual(['/key/generate']);
+      expect(receivedPaths).not.toContain('/v1/key/generate');
+
+      // También verificamos el flujo completo de provisión: el manager recibe modelBaseUrl con /v1.
+      await resetDb();
+      const { userId } = await createUser({ activeSubscription: true });
+      const manager = makeFakeManager();
+      const deps = makeDeps({
+        manager,
+        litellm: client,
+        vpsDefaults: {
+          modelBaseUrl: baseUrlWithV1,
+          productId: 'V153',
+          region: 'EU',
+        },
+      });
+
+      await enqueueVpsProvision(userId, deps);
+      await vi.waitFor(() => expect(manager.provision).toHaveBeenCalledTimes(1), {
+        timeout: 5_000,
+      });
+
+      expect(manager.provisionCalls[0]!.modelKey).toBe('sk-litellm-root-ok');
+      expect(manager.provisionCalls[0]!.modelBaseUrl).toBe(baseUrlWithV1);
+      expect(receivedPaths).toEqual(['/key/generate', '/key/generate']);
+    } finally {
+      await new Promise<void>((resolve, reject) =>
+        server.close((err) => (err ? reject(err) : resolve())),
+      );
+    }
   });
 
   it('en error HTTP solo expone código y mensaje del proveedor y redacta la master key', async () => {

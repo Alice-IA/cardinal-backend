@@ -36,6 +36,11 @@ export interface LiteLlmClient {
 
 export interface LiteLlmClientOptions {
   baseUrl?: string;
+  /**
+   * Base de la API de administración (sin `/v1`). Si no se pasa, se usa
+   * `LITELLM_ADMIN_URL` y, en último caso, se deriva de `baseUrl`.
+   */
+  adminUrl?: string;
   masterKey?: string;
   defaultBudgetUsd?: number;
   budgetDuration?: string;
@@ -102,8 +107,45 @@ async function extractProviderMessage(response: Response, masterKey: string): Pr
   return sanitized.slice(0, MAX_PROVIDER_MESSAGE_CHARS);
 }
 
+/**
+ * Deriva la URL base de administración de LiteLLM a partir de `LITELLM_BASE_URL`.
+ *
+ * En LiteLLM los endpoints OpenAI (`/chat/completions`) viven bajo `/v1`,
+ * mientras que los endpoints de administración (`/key/generate`, `/key/delete`,
+ * `/key/info`) viven en la raíz. Esta función quita únicamente un `/v1` final
+ * (con o sin barra final) sin tocar `/v1` que aparezca en medio del path.
+ */
+export function deriveLiteLlmAdminBaseUrl(baseUrl: string): string {
+  const url = new URL(baseUrl);
+  const trimmedPath = url.pathname.replace(/\/+$/, '');
+  const adminPath = trimmedPath.endsWith('/v1') ? trimmedPath.slice(0, -3) : trimmedPath;
+  return `${url.origin}${adminPath}`;
+}
+
+/**
+ * Resuelve la base de administración: la explícita manda, luego la del entorno
+ * y, como último recurso, la derivada de la pública quitando `/v1`.
+ *
+ * La derivación vale para desarrollo local, pero NO en producción: la URL
+ * pública está restringida a `/v1/*` en el túnel, así que su raíz no existe.
+ * Por eso `LITELLM_ADMIN_URL` es obligatoria con el aprovisionamiento VPS
+ * activo, y apunta a la red interna del compose.
+ */
+export function resolveLiteLlmAdminBaseUrl(
+  options: { adminUrl?: string; baseUrl?: string } = {},
+): string {
+  return (
+    options.adminUrl ??
+    env.LITELLM_ADMIN_URL ??
+    deriveLiteLlmAdminBaseUrl(options.baseUrl ?? env.LITELLM_BASE_URL)
+  );
+}
+
 export function createLiteLlmClient(options: LiteLlmClientOptions = {}): LiteLlmClient {
-  const baseUrl = (options.baseUrl ?? env.LITELLM_BASE_URL).replace(/\/+$/, '');
+  const adminBaseUrl = resolveLiteLlmAdminBaseUrl({
+    adminUrl: options.adminUrl,
+    baseUrl: options.baseUrl,
+  });
   const rawMasterKey = options.masterKey ?? env.LITELLM_MASTER_KEY;
   if (!rawMasterKey) {
     throw new LiteLlmError('LITELLM_MASTER_KEY no está configurada');
@@ -122,7 +164,7 @@ export function createLiteLlmClient(options: LiteLlmClientOptions = {}): LiteLlm
 
     let response: Response;
     try {
-      response = await doFetch(`${baseUrl}${path}`, {
+      response = await doFetch(`${adminBaseUrl}${path}`, {
         ...init,
         headers: {
           Authorization: `Bearer ${masterKey}`,

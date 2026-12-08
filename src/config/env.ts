@@ -82,14 +82,20 @@ const rawSchema = z.object({
     .enum(['true', 'false'])
     .default('false')
     .transform((v) => v === 'true'),
-  // URL base de LiteLLM compatible con OpenAI (debe terminar en `/v1`; se usa
-  // para `/key/generate` y se pasa al cloud-init como `modelBaseUrl`).
+  // URL base de LiteLLM compatible con OpenAI (debe terminar en `/v1`; se pasa
+  // al cloud-init como `modelBaseUrl` y `litellm.service` deriva la base de
+  // administración quitando el `/v1` final).
   LITELLM_BASE_URL: z
     .url({ error: 'LITELLM_BASE_URL debe ser una URL válida' })
     .default('http://litellm:4000/v1'),
   // Master key de LiteLLM. Obligatoria solo cuando VPS_PROVISION_ENABLED=true.
   // Nunca se loguea ni se expone en errores.
   LITELLM_MASTER_KEY: z.string().min(1).optional(),
+  // Base de la API de administración de LiteLLM (sin `/v1`): `/key/generate`,
+  // `/key/delete`, `/key/info`. En producción es la URL INTERNA
+  // (`http://litellm:4000`) porque la pública está restringida a `/v1/*` en el
+  // túnel y su raíz responde 503. Si falta, se deriva de LITELLM_BASE_URL.
+  LITELLM_ADMIN_URL: z.url({ error: 'LITELLM_ADMIN_URL debe ser una URL válida' }).optional(),
   // Presupuesto por defecto por virtual key (USD) y ventana de renovación.
   LITELLM_DEFAULT_BUDGET_USD: z.coerce.number().positive().default(5),
   LITELLM_BUDGET_DURATION: z.string().min(1).default('1m'),
@@ -137,6 +143,23 @@ const parsed = rawSchema
     {
       message: 'LITELLM_BASE_URL debe terminar en /v1 cuando VPS_PROVISION_ENABLED=true',
       path: ['LITELLM_BASE_URL'],
+    },
+  )
+  // Con el provisionamiento VPS activo, la base de administración tiene que ser
+  // explícita: derivarla de la pública deja de funcionar en cuanto el túnel
+  // restringe el host a `/v1/*`, y el fallo aparecería como un 503 al crear la
+  // primera key en lugar de al arrancar.
+  .refine((v) => !v.VPS_PROVISION_ENABLED || v.LITELLM_ADMIN_URL !== undefined, {
+    message: 'LITELLM_ADMIN_URL es obligatoria cuando VPS_PROVISION_ENABLED=true (URL interna, sin /v1)',
+    path: ['LITELLM_ADMIN_URL'],
+  })
+  .refine(
+    (v) =>
+      v.LITELLM_ADMIN_URL === undefined ||
+      !new URL(v.LITELLM_ADMIN_URL).pathname.replace(/\/+$/, '').endsWith('/v1'),
+    {
+      message: 'LITELLM_ADMIN_URL es la base de administración y NO debe terminar en /v1',
+      path: ['LITELLM_ADMIN_URL'],
     },
   )
   .transform((v) => ({

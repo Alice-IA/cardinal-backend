@@ -5,7 +5,10 @@ import { app } from './app';
 import { env } from './config/env';
 import { prisma } from './config/prisma';
 import { buildControlPlaneApp } from './control-plane/app';
-import { createLiteLlmClient } from './modules/billing/litellm.service';
+import {
+  createLiteLlmClient,
+  resolveLiteLlmAdminBaseUrl,
+} from './modules/billing/litellm.service';
 import { defaultAgentFactory } from './modules/provision/agent-factory';
 import { createManagerClient } from './modules/provision/manager-client';
 import {
@@ -224,6 +227,19 @@ export async function startServer(): Promise<void> {
     secret: env.WS_TICKET_SECRET,
   };
 
+  const litellmAdminUrl = resolveLiteLlmAdminBaseUrl({
+    adminUrl: env.LITELLM_ADMIN_URL,
+    baseUrl: env.LITELLM_BASE_URL,
+  });
+  logger.info(
+    {
+      litellmBaseUrl: env.LITELLM_BASE_URL,
+      litellmAdminUrl,
+      litellmAdminUrlFromEnv: env.LITELLM_ADMIN_URL !== undefined,
+    },
+    'configuración de LiteLLM cargada',
+  );
+
   const provisionDeps: ProvisionDeps = {
     prisma,
     manager: createManagerClient({
@@ -239,6 +255,7 @@ export async function startServer(): Promise<void> {
       ? {
           litellm: createLiteLlmClient({
             baseUrl: env.LITELLM_BASE_URL,
+            adminUrl: env.LITELLM_ADMIN_URL,
             masterKey: env.LITELLM_MASTER_KEY,
             defaultBudgetUsd: env.LITELLM_DEFAULT_BUDGET_USD,
             budgetDuration: env.LITELLM_BUDGET_DURATION,

@@ -142,15 +142,68 @@ describe('config/env', () => {
     expect(result.stderr).toContain('LITELLM_BASE_URL debe terminar en /v1');
   });
 
-  it('los defaults VPS/LiteLLM coinciden con la infraestructura real (V153, EU, /v1)', () => {
+  it('con VPS_PROVISION_ENABLED=true sin LITELLM_ADMIN_URL el proceso no arranca', () => {
     const childEnv: NodeJS.ProcessEnv = {
       ...process.env,
       VPS_PROVISION_ENABLED: 'true',
       LITELLM_MASTER_KEY: 'sk-master-test-key',
     };
-    delete childEnv.LITELLM_BASE_URL;
-    delete childEnv.CONTABO_DEFAULT_PRODUCT_ID;
-    delete childEnv.CONTABO_DEFAULT_REGION;
+    delete childEnv.LITELLM_ADMIN_URL;
+
+    let result: { status: number | null; stderr: string };
+    try {
+      execFileSync(
+        process.execPath,
+        ['--import', 'tsx', '--eval', `import(${JSON.stringify(envModuleUrl)})`],
+        { cwd: sandboxDir, env: childEnv, stdio: 'pipe', encoding: 'utf8' },
+      );
+      result = { status: 0, stderr: '' };
+    } catch (error) {
+      const failure = error as { status?: number | null; stderr?: string };
+      result = { status: failure.status ?? null, stderr: failure.stderr ?? '' };
+    }
+
+    // Sin esta variable la administración se derivaría de la URL pública, que
+    // en producción sólo sirve /v1/*: el fallo saldría al crear la primera key.
+    expect(result.status, 'VPS activo sin LITELLM_ADMIN_URL debe salir con código 1').toBe(1);
+    expect(result.stderr).toContain('LITELLM_ADMIN_URL');
+  });
+
+  it('LITELLM_ADMIN_URL no puede terminar en /v1', () => {
+    const childEnv: NodeJS.ProcessEnv = {
+      ...process.env,
+      VPS_PROVISION_ENABLED: 'true',
+      LITELLM_MASTER_KEY: 'sk-master-test-key',
+      LITELLM_ADMIN_URL: 'https://llm.argus-ai.dev/v1',
+    };
+
+    let result: { status: number | null; stderr: string };
+    try {
+      execFileSync(
+        process.execPath,
+        ['--import', 'tsx', '--eval', `import(${JSON.stringify(envModuleUrl)})`],
+        { cwd: sandboxDir, env: childEnv, stdio: 'pipe', encoding: 'utf8' },
+      );
+      result = { status: 0, stderr: '' };
+    } catch (error) {
+      const failure = error as { status?: number | null; stderr?: string };
+      result = { status: failure.status ?? null, stderr: failure.stderr ?? '' };
+    }
+
+    expect(result.status, 'admin con /v1 debe salir con código 1').toBe(1);
+    expect(result.stderr).toContain('LITELLM_ADMIN_URL');
+  });
+
+  it('los defaults VPS/LiteLLM coinciden con la infraestructura real (V153, EU, /v1)', () => {
+      const childEnv: NodeJS.ProcessEnv = {
+        ...process.env,
+        VPS_PROVISION_ENABLED: 'true',
+        LITELLM_MASTER_KEY: 'sk-master-test-key',
+        LITELLM_ADMIN_URL: 'http://litellm:4000',
+      };
+      delete childEnv.LITELLM_BASE_URL;
+      delete childEnv.CONTABO_DEFAULT_PRODUCT_ID;
+      delete childEnv.CONTABO_DEFAULT_REGION;
 
     const stdout = execFileSync(
       process.execPath,
