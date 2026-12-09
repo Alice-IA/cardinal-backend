@@ -24,7 +24,10 @@ export type ErrorCode =
   | 'VERIFICATION_INVALID'
   | 'EMAIL_NOT_VERIFIED'
   | 'PROMO_CODE_INVALID'
-  | 'SUBSCRIPTION_REQUIRED';
+  | 'SUBSCRIPTION_REQUIRED'
+  // ── Stripe ──
+  | 'WEBHOOK_SIGNATURE_INVALID'
+  | 'STRIPE_NOT_CONFIGURED';
 
 export interface ErrorDetail {
   field: string;
@@ -115,3 +118,9 @@ export const promoCodeInvalid = () =>
 export const subscriptionRequired = (
   message = 'Se requiere una suscripción activa para crear un sandbox',
 ) => new AppError('SUBSCRIPTION_REQUIRED', 402, message);
+
+export const webhookSignatureInvalid = () =>
+  new AppError('WEBHOOK_SIGNATURE_INVALID', 400, 'Firma de webhook inválida');
+
+export const stripeNotConfigured = () =>
+  new AppError('STRIPE_NOT_CONFIGURED', 503, 'El pago con tarjeta no está habilitado');

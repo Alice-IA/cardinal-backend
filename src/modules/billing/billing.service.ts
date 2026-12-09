@@ -9,8 +9,10 @@ import {
   promoCodeInvalid,
   rateLimited,
   tokenInvalid,
+  upstreamError,
 } from '../../utils/errors';
 import { hashPromoCode } from '../beta/beta.secrets';
+import { resolveStripeDeps, type StripeDeps } from './stripe.service';
 import type {
   AdminListPaymentsQuery,
   CreatePaymentRequestInput,
@@ -85,7 +87,7 @@ export interface AdminPaymentList {
   };
 }
 
-function toSubscriptionView(
+export function toSubscriptionView(
   sub: Pick<
     Subscription,
     'status' | 'source' | 'periodStart' | 'periodEnd' | 'cancelAtPeriodEnd'
@@ -273,10 +275,57 @@ export async function getUserSubscription(
  * Programa la cancelación al final del periodo actual.
  * Solo aplica si hay una suscripción en estado `active` o `past_due` (si no,
  * 409). Es idempotente: llamarlo dos veces devuelve 200 con la misma vista.
+ *
+ * Para `source = 'stripe'`, llama a Stripe ANTES de tocar la base de datos: si
+ * Stripe falla, la fila local permanece intacta.
  */
 export async function cancelUserSubscription(
   userId: string,
+  stripeOverride?: Partial<StripeDeps>,
 ): Promise<{ subscription: SubscriptionView }> {
+  const existing = await prisma.subscription.findFirst({
+    where: { userId, status: { in: ['active', 'past_due'] } },
+    select: {
+      id: true,
+      status: true,
+      source: true,
+      stripeSubscriptionId: true,
+      periodStart: true,
+      periodEnd: true,
+      cancelAtPeriodEnd: true,
+    },
+  });
+
+  if (!existing) {
+    throw conflict('No tienes una suscripción vigente para cancelar');
+  }
+
+  if (existing.cancelAtPeriodEnd) {
+    return { subscription: toSubscriptionView(existing) };
+  }
+
+  if (existing.source === 'stripe') {
+    if (!existing.stripeSubscriptionId) {
+      throw upstreamError('La suscripción de Stripe no tiene identificador remoto');
+    }
+    const deps = resolveStripeDeps(stripeOverride);
+    let stripeSub: { cancel_at_period_end: boolean };
+    try {
+      stripeSub = await deps.client.subscriptions.update(existing.stripeSubscriptionId, {
+        cancel_at_period_end: true,
+      });
+    } catch {
+      throw upstreamError('No se pudo cancelar la suscripción en Stripe');
+    }
+
+    const updated = await prisma.subscription.update({
+      where: { id: existing.id },
+      data: { cancelAtPeriodEnd: Boolean(stripeSub.cancel_at_period_end) },
+    });
+
+    return { subscription: toSubscriptionView(updated) };
+  }
+
   return prisma.$transaction(async (tx) => {
     const rows = await tx.$queryRaw<LockedSubscriptionRow[]>`
       SELECT id,
@@ -317,7 +366,52 @@ export async function cancelUserSubscription(
  */
 export async function resumeUserSubscription(
   userId: string,
+  stripeOverride?: Partial<StripeDeps>,
 ): Promise<{ subscription: SubscriptionView }> {
+  const now = new Date();
+  const existing = await prisma.subscription.findFirst({
+    where: { userId, status: { in: ['active', 'past_due'] } },
+    select: {
+      id: true,
+      status: true,
+      source: true,
+      stripeSubscriptionId: true,
+      periodStart: true,
+      periodEnd: true,
+      cancelAtPeriodEnd: true,
+    },
+  });
+
+  if (
+    !existing ||
+    !existing.cancelAtPeriodEnd ||
+    existing.periodEnd.getTime() <= now.getTime()
+  ) {
+    throw conflict('No hay una cancelación programada para reanudar');
+  }
+
+  if (existing.source === 'stripe') {
+    if (!existing.stripeSubscriptionId) {
+      throw upstreamError('La suscripción de Stripe no tiene identificador remoto');
+    }
+    const deps = resolveStripeDeps(stripeOverride);
+    let stripeSub: { cancel_at_period_end: boolean };
+    try {
+      stripeSub = await deps.client.subscriptions.update(existing.stripeSubscriptionId, {
+        cancel_at_period_end: false,
+      });
+    } catch {
+      throw upstreamError('No se pudo reactivar la suscripción en Stripe');
+    }
+
+    const updated = await prisma.subscription.update({
+      where: { id: existing.id },
+      data: { cancelAtPeriodEnd: Boolean(stripeSub.cancel_at_period_end) },
+    });
+
+    return { subscription: toSubscriptionView(updated, now) };
+  }
+
   return prisma.$transaction(async (tx) => {
     const rows = await tx.$queryRaw<LockedSubscriptionRow[]>`
       SELECT id,
@@ -333,12 +427,12 @@ export async function resumeUserSubscription(
       FOR UPDATE
     `;
 
-    const now = new Date();
+    const txNow = new Date();
     const current = rows[0];
     if (
       !current ||
       !current.cancelAtPeriodEnd ||
-      current.periodEnd.getTime() <= now.getTime()
+      current.periodEnd.getTime() <= txNow.getTime()
     ) {
       throw conflict('No hay una cancelación programada para reanudar');
     }
@@ -348,7 +442,7 @@ export async function resumeUserSubscription(
       data: { cancelAtPeriodEnd: false },
     });
 
-    return { subscription: toSubscriptionView(updated, now) };
+    return { subscription: toSubscriptionView(updated, txNow) };
   });
 }
 

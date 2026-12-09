@@ -121,6 +121,22 @@ const rawSchema = z.object({
     .enum(['true', 'false'])
     .default('false')
     .transform((v) => v === 'true'),
+  // ── Stripe (facturación automática con tarjeta) ───────────────────────────
+  // Cuando está activo (`true`), STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET y
+  // STRIPE_PRICE_ID son obligatorias al arrancar. Nunca se loguean.
+  STRIPE_ENABLED: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
+  STRIPE_SECRET_KEY: z.string().min(1).optional(),
+  STRIPE_WEBHOOK_SECRET: z.string().min(1).optional(),
+  STRIPE_PRICE_ID: z.string().min(1).optional(),
+  STRIPE_SUCCESS_URL: z
+    .url({ error: 'STRIPE_SUCCESS_URL debe ser una URL válida' })
+    .optional(),
+  STRIPE_CANCEL_URL: z
+    .url({ error: 'STRIPE_CANCEL_URL debe ser una URL válida' })
+    .optional(),
 });
 
 const parsed = rawSchema
@@ -162,10 +178,30 @@ const parsed = rawSchema
       path: ['LITELLM_ADMIN_URL'],
     },
   )
-  .transform((v) => ({
-    ...v,
-    PUBLIC_PORTAL_URL: v.PUBLIC_PORTAL_URL ?? 'http://localhost:5173',
-  }))
+  .refine((v) => !v.STRIPE_ENABLED || v.STRIPE_SECRET_KEY !== undefined, {
+    message: 'STRIPE_SECRET_KEY es obligatorio cuando STRIPE_ENABLED=true',
+    path: ['STRIPE_SECRET_KEY'],
+  })
+  .refine((v) => !v.STRIPE_ENABLED || v.STRIPE_WEBHOOK_SECRET !== undefined, {
+    message: 'STRIPE_WEBHOOK_SECRET es obligatorio cuando STRIPE_ENABLED=true',
+    path: ['STRIPE_WEBHOOK_SECRET'],
+  })
+  .refine((v) => !v.STRIPE_ENABLED || v.STRIPE_PRICE_ID !== undefined, {
+    message: 'STRIPE_PRICE_ID es obligatorio cuando STRIPE_ENABLED=true',
+    path: ['STRIPE_PRICE_ID'],
+  })
+  .transform((v) => {
+    const portalUrl = v.PUBLIC_PORTAL_URL ?? 'http://localhost:5173';
+    const portalBase = portalUrl.replace(/\/+$/, '');
+    return {
+      ...v,
+      PUBLIC_PORTAL_URL: portalUrl,
+      STRIPE_SUCCESS_URL:
+        v.STRIPE_SUCCESS_URL ?? `${portalBase}/facturacion?checkout=success`,
+      STRIPE_CANCEL_URL:
+        v.STRIPE_CANCEL_URL ?? `${portalBase}/facturacion?checkout=cancel`,
+    };
+  })
   .safeParse(process.env);
 
 if (!parsed.success) {

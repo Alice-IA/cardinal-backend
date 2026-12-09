@@ -222,4 +222,39 @@ describe('config/env', () => {
       region: 'EU',
     });
   });
+
+  it('con STRIPE_ENABLED=true exige STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET y STRIPE_PRICE_ID', () => {
+    const requiredStripeVars = [
+      'STRIPE_SECRET_KEY',
+      'STRIPE_WEBHOOK_SECRET',
+      'STRIPE_PRICE_ID',
+    ] as const;
+
+    for (const missingVar of requiredStripeVars) {
+      const childEnv: NodeJS.ProcessEnv = {
+        ...process.env,
+        STRIPE_ENABLED: 'true',
+        STRIPE_SECRET_KEY: 'sk_test_dummy_123',
+        STRIPE_WEBHOOK_SECRET: 'whsec_test_dummy_123',
+        STRIPE_PRICE_ID: 'price_test_dummy_123',
+      };
+      delete childEnv[missingVar];
+
+      let result: { status: number | null; stderr: string };
+      try {
+        execFileSync(
+          process.execPath,
+          ['--import', 'tsx', '--eval', `import(${JSON.stringify(envModuleUrl)})`],
+          { cwd: sandboxDir, env: childEnv, stdio: 'pipe', encoding: 'utf8' },
+        );
+        result = { status: 0, stderr: '' };
+      } catch (error) {
+        const failure = error as { status?: number | null; stderr?: string };
+        result = { status: failure.status ?? null, stderr: failure.stderr ?? '' };
+      }
+
+      expect(result.status, `STRIPE_ENABLED=true sin ${missingVar} debe salir con 1`).toBe(1);
+      expect(result.stderr).toContain(missingVar);
+    }
+  });
 });

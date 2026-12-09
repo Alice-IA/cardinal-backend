@@ -11,6 +11,10 @@ import {
   redeemPromoCode,
   resumeUserSubscription,
 } from '../../modules/billing/billing.service';
+import {
+  createStripeCheckoutSession,
+  type StripeDeps,
+} from '../../modules/billing/stripe.service';
 import { authUser } from '../plugins/auth-user';
 
 const subscriptionProperties = {
@@ -138,7 +142,42 @@ const redeemPromoSchema = {
   },
 };
 
-export function registerBillingRoutes(app: FastifyInstance): void {
+const checkoutSchema = {
+  description: 'Inicia una sesión de Stripe Checkout para suscripción con tarjeta',
+  security: [{ bearerAuth: [] }],
+  response: {
+    200: {
+      type: 'object',
+      properties: {
+        url: { type: 'string' },
+      },
+      required: ['url'],
+    },
+    409: {
+      type: 'object',
+      properties: {
+        error: {
+          type: 'object',
+          properties: {
+            code: { type: 'string' },
+            message: { type: 'string' },
+          },
+          required: ['code', 'message'],
+        },
+        subscription: {
+          type: 'object',
+          properties: subscriptionProperties,
+        },
+      },
+      required: ['error', 'subscription'],
+    },
+  },
+};
+
+export function registerBillingRoutes(
+  app: FastifyInstance,
+  stripeDeps?: Partial<StripeDeps>,
+): void {
   // GET /api/billing/subscription
   app.get(
     '/api/billing/subscription',
@@ -146,18 +185,37 @@ export function registerBillingRoutes(app: FastifyInstance): void {
     async (request) => getUserSubscription(request.userId),
   );
 
+  // POST /api/billing/checkout
+  app.post(
+    '/api/billing/checkout',
+    { schema: checkoutSchema, preHandler: authUser },
+    async (request, reply) => {
+      const result = await createStripeCheckoutSession(request.userId, stripeDeps);
+      if (!result.ok) {
+        return reply.code(409).send({
+          error: {
+            code: 'CONFLICT',
+            message: `Ya tienes una suscripción vigente (${result.subscription.status})`,
+          },
+          subscription: result.subscription,
+        });
+      }
+      return { url: result.url };
+    },
+  );
+
   // POST /api/billing/subscription/cancel
   app.post(
     '/api/billing/subscription/cancel',
     { schema: mutateSubscriptionSchema, preHandler: authUser },
-    async (request) => cancelUserSubscription(request.userId),
+    async (request) => cancelUserSubscription(request.userId, stripeDeps),
   );
 
   // POST /api/billing/subscription/resume
   app.post(
     '/api/billing/subscription/resume',
     { schema: mutateSubscriptionSchema, preHandler: authUser },
-    async (request) => resumeUserSubscription(request.userId),
+    async (request) => resumeUserSubscription(request.userId, stripeDeps),
   );
 
   // GET /api/billing/payments

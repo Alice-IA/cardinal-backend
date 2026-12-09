@@ -22,8 +22,9 @@ model User {
   // servidor; nunca se acepta desde el cliente.
   role            String    @default("user") @db.Text
   // `active` | `suspended`. Suspender corta el acceso sin borrar nada.
-  status          String    @default("active") @db.Text
-  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  status           String    @default("active") @db.Text
+  stripeCustomerId String?   @unique @map("stripe_customer_id") @db.Text
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   containers         Container[]
@@ -238,9 +239,11 @@ model Subscription {
   source      String    @db.Text
   periodStart       DateTime  @map("period_start") @db.Timestamptz(6)
   periodEnd         DateTime  @map("period_end") @db.Timestamptz(6)
-  cancelAtPeriodEnd Boolean   @default(false) @map("cancel_at_period_end")
-  promoCodeId       String?   @map("promo_code_id") @db.Uuid
-  canceledAt  DateTime? @map("canceled_at") @db.Timestamptz(6)
+  cancelAtPeriodEnd    Boolean   @default(false) @map("cancel_at_period_end")
+  promoCodeId          String?   @map("promo_code_id") @db.Uuid
+  stripeSubscriptionId String?   @unique @map("stripe_subscription_id") @db.Text
+  stripePriceId        String?   @map("stripe_price_id") @db.Text
+  canceledAt           DateTime? @map("canceled_at") @db.Timestamptz(6)
   createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
@@ -292,4 +295,13 @@ model PaymentRequest {
   @@index([userId], map: "payment_requests_user_idx")
   @@index([status, createdAt], map: "payment_requests_status_created_idx")
   @@map("payment_requests")
+}
+
+// Registro idempotente de eventos de Stripe procesados por el webhook.
+model StripeEvent {
+  id          String   @id @db.Text
+  type        String   @db.Text
+  processedAt DateTime @default(now()) @map("processed_at") @db.Timestamptz(6)
+
+  @@map("stripe_events")
 }

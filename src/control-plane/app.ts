@@ -20,6 +20,7 @@ import cors from '@fastify/cors';
 import { ZodError } from 'zod';
 import { env } from '../config/env';
 import type { EmailSender } from '../modules/email';
+import type { StripeDeps } from '../modules/billing/stripe.service';
 import { registerInternalRoutes } from '../modules/internal/internal.routes';
 import type { ProvisionDeps } from '../modules/provision/provision.service';
 import type { TicketDeps } from '../modules/tickets/ticket.service';
@@ -105,6 +106,8 @@ export interface ControlPlaneOptions {
   logger?: FastifyServerOptions['loggerInstance'];
   /** Transporte de correo inyectable para rutas de operador (tests). */
   emailSender?: EmailSender;
+  /** Cliente y config de Stripe inyectables (tests sin red). */
+  stripeDeps?: Partial<StripeDeps>;
 }
 
 export function buildControlPlaneApp(options: ControlPlaneOptions): FastifyInstance {
@@ -239,7 +242,7 @@ export function buildControlPlaneApp(options: ControlPlaneOptions): FastifyInsta
       ticketDeps: options.ticketDeps,
       provisionDeps: options.provisionDeps,
     });
-    registerBillingRoutes(apiApp);
+    registerBillingRoutes(apiApp, options.stripeDeps);
     registerAdminRoutes(apiApp, {
       emailSender: options.emailSender,
     });
